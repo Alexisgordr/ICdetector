@@ -38,6 +38,19 @@ class TerminalLocalizationCoverageTest {
         "[SYS] Watchdog: 5 reinicios seguidos sin celdas; no se reinicia más hasta que cambie la ubicación, el permiso o la red.",
         "[SYS] No se pudo registrar DisplayInfo (IllegalStateException); se sigue sin ese callback.",
         "[SYS] No se pudo pedir celdas (IllegalStateException); se reintenta en el siguiente ciclo.",
+        // 3.1.8 — H1 con módems que no dan vecinas y H15 con agregación o emparejamiento del módem.
+        "[RADIO] " + com.alexisgordr.icdetector.core.NeighbourReportingSanity.logLine(
+            com.alexisgordr.icdetector.models.RadioTech.LTE, com.alexisgordr.icdetector.core.NeighbourReportingSanity.Verdict.NO_NEIGHBOURS, 3),
+        "[RADIO] " + com.alexisgordr.icdetector.core.NeighbourReportingSanity.logLine(
+            com.alexisgordr.icdetector.models.RadioTech.NR, com.alexisgordr.icdetector.core.NeighbourReportingSanity.Verdict.REAL, 0),
+        com.alexisgordr.icdetector.core.DiagnosticEngine.H1_NO_NEIGHBOURS_EXPLANATION,
+        com.alexisgordr.icdetector.core.DiagnosticEngine.H1_NEIGHBOURS_UNVERIFIED_EXPLANATION,
+        com.alexisgordr.icdetector.core.DiagnosticEngine.H15_AGGREGATION_EXPLANATION,
+        com.alexisgordr.icdetector.core.DiagnosticEngine.H15_MODEM_PAIRING_EXPLANATION,
+        "[HEUR] 1. Celda Aislada: N/A (${com.alexisgordr.icdetector.models.HeuristicReport.H1_NO_NEIGHBOURS_TEXT})",
+        "[HEUR] 1. Celda Aislada: N/A (${com.alexisgordr.icdetector.models.HeuristicReport.H1_NEIGHBOURS_UNVERIFIED_TEXT})",
+        "[HEUR] 15. Estabilidad de Identidad RF (PCI): N/A (${com.alexisgordr.icdetector.models.HeuristicReport.H15_AGGREGATION_TEXT})",
+        "[HEUR] 15. Estabilidad de Identidad RF (PCI): N/A (${com.alexisgordr.icdetector.models.HeuristicReport.H15_MODEM_PAIRING_TEXT})",
         // 3.1.6 (#49) — Lista de celdas nula.
         "[SYS] El sistema no entrega celdas (lista nula); ¿ubicación apagada?",
         // 3.0 (corte de campaña) — Celda CSG.

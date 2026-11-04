@@ -102,9 +102,9 @@
     <string name="security_alerts_channel">Alertas de seguridad</string><string name="stop">Detener</string>
     <string name="permissions_required">Android te pedirá estos permisos a continuación. Esto es para lo que se usa cada uno.</string>
     <string name="monitor">MONITOR</string><string name="history">HISTORIAL</string>
-    <string name="searching_signal">BUSCANDO SEÑAL…</string><string name="network_anomaly_confirmed">ANOMALÍA DE RED CONFIRMADA</string><string name="no_anomalies">SIN ANOMALÍAS DETECTADAS</string>
+    <string name="searching_signal">BUSCANDO SEÑAL…</string><string name="network_anomaly_confirmed">ANOMALÍA PERSISTENTE (3/3)</string><string name="no_anomalies">SIN ANOMALÍAS DETECTADAS</string>
     <string name="observing_score">OBSERVANDO — %1$d%%</string><string name="unconfirmed_anomaly_score">ANOMALÍA SIN CONFIRMAR — %1$d%%</string>
-    <string name="incident_observing">OBSERVANDO</string><string name="incident_confirmed">CONFIRMADO</string><string name="incident_recovered">RECUPERADO</string><string name="incident_interrupted">INTERRUMPIDO</string>
+    <string name="incident_observing">OBSERVANDO</string><string name="incident_confirmed">PERSISTENTE</string><string name="incident_recovered">RECUPERADO</string><string name="incident_interrupted">INTERRUMPIDO</string>
     <string name="critical_battery_gps_paused">Batería crítica: GPS continuo en pausa</string><string name="no_signal_airplane">Sin señal / Modo Avión</string><string name="searching_network">Buscando red…</string>
     <string name="analysis_unavailable">Análisis temporalmente no disponible</string>
     <string name="analysis_previous_result_format">Se muestra el último resultado válido (%1$s). No está actualizado. Es un fallo interno de la app, no falta de señal ni una anomalía de red.</string>
@@ -285,7 +285,7 @@
     <string name="collection_interrupted_format">⚠ Recolección interrumpida %1$dh %2$dmin</string>
     <string name="write_failure_notification">⚠ ESCRITURA FALLIDA — no se están guardando datos</string>
     <string name="audit_starting">Iniciando…</string>
-    <string name="alarm_notification_title">Anomalía de red confirmada</string>
+    <string name="alarm_notification_title">Aviso repetido (3/3): anomalía de red</string>
     <string name="alarm_notification_body_format">CID %1$s · %2$s · %3$s</string>
     <string name="baseline_waiting">EN ESPERA</string>
     <string name="baseline_needs_days">NECESITA 2 DÍAS</string>

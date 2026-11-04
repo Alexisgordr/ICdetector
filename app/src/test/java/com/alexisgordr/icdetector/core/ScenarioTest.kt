@@ -60,7 +60,12 @@ class ScenarioTest {
          */
         val service: ServiceStateSnapshot? = homeService(),
         /** 3.0 (corte de campaña) — Reputación local de la servidora (historial previo); null = celda sin historial. */
-        val reputation: com.alexisgordr.icdetector.models.CellReputation? = null
+        val reputation: com.alexisgordr.icdetector.models.CellReputation? = null,
+        /**
+         * 3.1.8 — Veredicto de NeighbourReportingSanity. En el banco las vecinas sí llegan (REAL); solo
+         * los escenarios de un módem que nunca da vecinas pasan NO_NEIGHBOURS.
+         */
+        val neighbourReporting: NeighbourReportingSanity.Verdict = NeighbourReportingSanity.Verdict.REAL
     )
 
     private data class Outcome(
@@ -105,7 +110,8 @@ class ScenarioTest {
                 pingPongSpeedMps = c.speedMps,
                 nowMs = nowMs,
                 serviceState = c.service,
-                reputation = c.reputation
+                reputation = c.reputation,
+                neighbourReporting = c.neighbourReporting
             )
             // 3.1.0 — H12 retirada: N/A en todos los ciclos de todos los escenarios, nunca fallida.
             assertEquals("H12 retirada", HeuristicStatus.NOT_EVALUATED, analyzed.heuristicReport.latencyCorrelation)
@@ -158,7 +164,8 @@ class ScenarioTest {
     private fun analyzeFirst(cycles: List<Cycle>) = cycles.first().let { c ->
         ThreatAnalyzer.analyzeThreats(
             active = c.active, neighbors = c.neighbors, cellChangeHistory = emptyList(), currentLocation = null, nowMs = START_MS,
-            serviceState = c.service, reputation = c.reputation
+            serviceState = c.service, reputation = c.reputation, neighbourReporting = c.neighbourReporting,
+            rfStability = c.rfStability
         )
     }
 
@@ -379,6 +386,36 @@ class ScenarioTest {
         )
     }
 
+    /**
+     * 3.1.8 — Caso real (Galaxy S22, 226-10, 5G NSA): celda 12447750 con PCI 87 y 259 en el mismo
+     * EARFCN 2950, la servidora 2950/259 con la secundaria LTE:2950:87 (agregación en la misma
+     * frecuencia), y un módem que nunca da vecinas. Antes H15 fallaba (−30) y H1 también (−15):
+     * score 55 y alarma confirmada. Ahora H15 queda N/A (`agregacion`) y H1 N/A (`sin_vecinas_modem`).
+     */
+    private fun sameFrequencyAggregationNoNeighbours(): List<Cycle> {
+        val stability = CellRfStability(
+            totalObservations = 100,
+            distinctPci = listOf(87 to 50, 259 to 50),
+            distinctArfcn = listOf(2950 to 100),
+            pciByArfcn = mapOf(2950 to listOf(87 to 50, 259 to 50)),
+            recentPciByArfcn = mapOf(2950 to listOf(87 to 50, 259 to 50)),
+            recentPciEpisodesByArfcn = mapOf(2950 to listOf(87 to 6, 259 to 6))
+        )
+        return (1..10).map {
+            Cycle(
+                active = cell(cid = "12447750", dbm = -75, arfcn = 2950, pci = 259, mcc = "226", mnc = "10",
+                    netType = "5G NR (NSA)", verified = VerificationStatus.PENDING).copy(
+                    radioTech = RadioTech.LTE,
+                    secondaryCarriers = listOf(com.alexisgordr.icdetector.models.SecondaryCarrier(
+                        RadioTech.LTE, 2950, 87, null, com.alexisgordr.icdetector.models.CellConnectionState.SECONDARY_SERVING))
+                ),
+                rfStability = stability,
+                service = homeService(network = "22610").copy(simOperator = "22610"),
+                neighbourReporting = NeighbourReportingSanity.Verdict.NO_NEIGHBOURS
+            )
+        }
+    }
+
     // ------------------------------------------------------------------ escenarios adversarios
 
     /**
@@ -591,6 +628,33 @@ class ScenarioTest {
         assertEquals(HeuristicStatus.FAILED, alone.taDistance)
     }
 
+    @Test fun `3_1_8 - agregacion en la misma frecuencia con un modem sin vecinas (caso real)`() {
+        expectNoAlarm("SAME_FREQ_CA_NO_NEIGHBOURS", sameFrequencyAggregationNoNeighbours())
+        val first = analyzeFirst(sameFrequencyAggregationNoNeighbours())
+        val ids = first.heuristicReport.notEvaluatedIds().split(";")
+        assertTrue(ids.containsAll(listOf("H1(sin_vecinas_modem)", "H15(agregacion)")))
+        assertEquals(100, first.securityScore)
+        // Sin la secundaria ni el veredicto, como en 3.1.7: H1 + H15, score 55, alarma.
+        val before = sameFrequencyAggregationNoNeighbours().map {
+            it.copy(active = it.active.copy(secondaryCarriers = emptyList()), neighbourReporting = NeighbourReportingSanity.Verdict.REAL)
+        }
+        assertEquals(55, analyzeFirst(before).securityScore)
+        assertTrue(run(before).alarms > 0)
+    }
+
+    /**
+     * 3.1.8 — CAMBIA DE RESULTADO con un módem que no da vecinas: el PLMN extranjero aislado dependía
+     * de H1 para pasar de 70 a 55. Con NO_NEIGHBOURS (o sin veredicto) H1 queda N/A: H3 sola, 70, sin
+     * alarma. Con un módem que sí informa de vecinas (REAL) sigue alarmando, y sigue en el banco.
+     */
+    @Test fun `3_1_8 - foreign PLMN isolated with a modem without neighbours relies on H3 alone`() {
+        listOf(NeighbourReportingSanity.Verdict.NO_NEIGHBOURS, NeighbourReportingSanity.Verdict.UNKNOWN).forEach { v ->
+            val cycles = foreignPlmnIsolated(withHomeNeighbours = false).map { it.copy(neighbourReporting = v) }
+            assertEquals("$v", 70, analyzeFirst(cycles).securityScore)
+            assertEquals("$v", 0, run(cycles).alarms)
+        }
+    }
+
     @Test fun `escenario adversario - downgrade forzado con tiron de potencia`() { expectAlarm("FORCED_DOWNGRADE", forcedBandDowngrade()) }
     @Test fun `escenario adversario - emisor que alterna dos identidades`() { expectAlarm("PINGPONG_EMITTER", pingPongEmitter()) }
 
@@ -621,7 +685,8 @@ class ScenarioTest {
             "BORDER_PINGPONG" to borderPingPong(),
             "INVALID_CHANNEL_BORDER" to invalidChannelAtBorder(),
             "BORDER_FOREIGN_NEIGHBOURS" to borderForeignNeighbours(),
-            "FEMTOCELL_CSG" to femtocell(csg = true)
+            "FEMTOCELL_CSG" to femtocell(csg = true),
+            "SAME_FREQ_CA_NO_NEIGHBOURS" to sameFrequencyAggregationNoNeighbours()
         )
         var totalCycles = 0
         var totalAlarms = 0

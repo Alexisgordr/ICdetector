@@ -161,7 +161,16 @@ class StringResourcesTest {
             val label = strings.getValue("network_anomaly_confirmed")
             assertFalse(label, Regex("COMPROMIS|COMPROMET", RegexOption.IGNORE_CASE).containsMatchIn(label))
         }
-        assertEquals("NETWORK ANOMALY CONFIRMED", en.getValue("network_anomaly_confirmed"))
+        // 3.1.8 — Lo que se sabe es que la anomalía se repitió 3/3, no que se confirmara un ataque.
+        assertEquals("PERSISTENT ANOMALY (3/3)", en.getValue("network_anomaly_confirmed"))
+        assertEquals("ANOMALÍA PERSISTENTE (3/3)", es.getValue("network_anomaly_confirmed"))
+        assertEquals("PERSISTENT", en.getValue("incident_confirmed"))
+        assertEquals("PERSISTENTE", es.getValue("incident_confirmed"))
+        listOf(en, es).forEach { strings ->
+            listOf("network_anomaly_confirmed", "incident_confirmed", "alarm_notification_title").forEach { key ->
+                assertFalse(key, Regex("CONFIRM", RegexOption.IGNORE_CASE).containsMatchIn(strings.getValue(key)))
+            }
+        }
     }
 
     // v2.10.7 — El pitido debe poder silenciarse y el terminal no debe afirmar que ignora una
@@ -197,8 +206,8 @@ class StringResourcesTest {
             assertTrue("$key (en)", en.getValue(key).isNotBlank())
             assertTrue("$key (es)", es.getValue(key).isNotBlank())
         }
-        assertEquals("Network anomaly confirmed", en.getValue("alarm_notification_title"))
-        assertEquals("Anomalía de red confirmada", es.getValue("alarm_notification_title"))
+        assertEquals("Repeated warning (3/3): network anomaly", en.getValue("alarm_notification_title"))
+        assertEquals("Aviso repetido (3/3): anomalía de red", es.getValue("alarm_notification_title"))
         val service = "src/main/java/com/alexisgordr/icdetector/service"
         val sources = listOf(
             "$service/ServiceNotificationController.kt", "$service/MiniICService.kt",

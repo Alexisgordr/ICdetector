@@ -2819,7 +2819,7 @@ class CellDbHelper(
             arrayOf(cellId, mnc, tac, mcc, radio.name,
                 TRUSTED_BASELINE_MIN_SCORE.toString(), h15Pattern, *since(thirtyDaysAgo))
         )
-        return cursor.use {
+        val stability = cursor.use {
             RfStabilityAccumulator.readComplete(radio, recentWindow) { acc ->
                 if (cursor.moveToFirst()) {
                     val pciIdx = cursor.getColumnIndexOrThrow(COLUMN_PCI)
@@ -2836,6 +2836,41 @@ class CellDbHelper(
                     } while (cursor.moveToNext())
                 }
             }
+        } ?: return null
+        val shared = readPciSharedWithSiblings(cellId, mnc, mcc, radio, stability, recentWindow)
+        return if (shared.isEmpty()) stability else stability.copy(pciSharedWithSiblings = shared)
+    }
+
+    /**
+     * 3.1.8 — PCI recientes de esta celda que el módem atribuye también, en la misma portadora, a otro
+     * sector del mismo eNodeB en las últimas 48 h (ver [SiblingPciSharing]). Solo LTE. Lee las filas
+     * recientes del operador con esos PCI (cualquier puntuación: es la atribución del módem, no un
+     * baseline) y filtra el eNodeB fuera de SQL. Un fallo aquí se propaga: H15 se abstiene.
+     */
+    private fun readPciSharedWithSiblings(
+        cellId: String, mnc: String, mcc: String, radio: RadioTech,
+        stability: CellRfStability, recentWindow: Long
+    ): Map<Int, Set<Int>> {
+        if (radio != RadioTech.LTE || com.alexisgordr.icdetector.core.LteSite.enodeB(cellId) == null) return emptyMap()
+        val recent = SiblingPciSharing.recentPairs(stability)
+        val pcis = recent.values.flatten().distinct()
+        if (pcis.isEmpty()) return emptyMap()
+        val placeholders = pcis.joinToString(",") { "?" }
+        val rows = ArrayList<SiblingPciSharing.Row>()
+        this.readableDatabase.rawQuery(
+            "SELECT DISTINCT $COLUMN_CID, $COLUMN_PCI, $COLUMN_ARFCN FROM $TABLE_HISTORY " +
+                "WHERE $COLUMN_MNC=? AND $COLUMN_MCC=? AND $COLUMN_RADIO=? AND $COLUMN_CID<>? " +
+                "AND $COLUMN_PCI IN ($placeholders) AND ${observedSince(strict = true)}",
+            arrayOf(mnc, mcc, radio.name, cellId, *pcis.map { it.toString() }.toTypedArray(), *since(recentWindow))
+        ).use { c ->
+            while (c.moveToNext()) {
+                rows += SiblingPciSharing.Row(
+                    cellId = c.getString(0) ?: continue,
+                    pci = if (c.isNull(1)) null else c.getInt(1),
+                    arfcn = if (c.isNull(2)) null else c.getInt(2)
+                )
+            }
         }
+        return SiblingPciSharing.compute(cellId, radio, recent, rows)
     }
 }

@@ -16,7 +16,9 @@ import java.io.File
  */
 class ThreatEpisodeClockTest {
     private var now = 1_000_000L
-    private val tracker = ThreatEpisodeTracker(nowMs = { now })   // ventanas por defecto: 90 s y 30 s
+    // ventanas por defecto: 90 s y 30 s. 3.1.8 — Sin mínimo de confianza: las células de estos tests
+    // tienen anomalyConfidence 0 y lo que se mide es el reloj (ver ThreatEpisodeTrackerTest).
+    private val tracker = ThreatEpisodeTracker(nowMs = { now }, minConfidence = 0f)
 
     private fun cell(report: HeuristicReport = HeuristicReport()) = CellData(
         isRegistered = true, networkType = "4G LTE", cellId = "100", mnc = "07", tac = "31601", dbm = -75,
@@ -45,7 +47,7 @@ class ThreatEpisodeClockTest {
         now += 89_000
         assertTrue("dentro de 90 s se combina", tracker.apply(cell(identity), 2L).promoted)
 
-        val fresh = ThreatEpisodeTracker(nowMs = { now })
+        val fresh = ThreatEpisodeTracker(nowMs = { now }, minConfidence = 0f)
         fresh.apply(cell(rf), 10L)
         now += 91_000
         val later = fresh.apply(cell(identity), 11L)

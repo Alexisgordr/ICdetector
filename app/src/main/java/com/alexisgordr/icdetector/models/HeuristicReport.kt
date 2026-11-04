@@ -48,7 +48,15 @@ data class HeuristicReport(
     /** 3.1.0 (#43) — H6 se abstuvo: el módem devuelve 0 sin rellenar el TA (STUB_ZERO). */
     val taDistanceStub: Boolean = false,
     /** 3.1.0 (#43) — H6 se abstuvo: la unidad del TA aún no tiene veredicto (ni REAL ni STUB). */
-    val taDistanceUnverified: Boolean = false
+    val taDistanceUnverified: Boolean = false,
+    /** 3.1.8 — H15 se abstuvo: el otro PCI es una portadora secundaria de esta lectura en el mismo ARFCN. */
+    val rfStabilityAggregation: Boolean = false,
+    /** 3.1.8 — H15 se abstuvo: el módem atribuye ese PCI y ARFCN también a otro sector del mismo eNodeB. */
+    val rfStabilityModemPairing: Boolean = false,
+    /** 3.1.8 — H1 se abstuvo: este módem no informa nunca de vecinas (NeighbourReportingSanity.Verdict.NO_NEIGHBOURS). */
+    val isolatedCellNoNeighbours: Boolean = false,
+    /** 3.1.8 — H1 se abstuvo: todavía no se sabe si el módem informa de vecinas (veredicto indeciso). */
+    val isolatedCellNeighboursUnverified: Boolean = false
 ) {
     // Compatibilidad: una regla que se abstiene no debe activar una alarma.
     val isolatedCellPassed get() = isolatedCell.passed
@@ -132,6 +140,10 @@ data class HeuristicReport(
         id == "H6" && taDistanceGsmCoarse -> H6_GSM_TA_CODE
         id == "H6" && taDistanceStub -> H6_TA_STUB_CODE
         id == "H6" && taDistanceUnverified -> H6_TA_UNVERIFIED_CODE
+        id == "H1" && isolatedCellNoNeighbours -> H1_NO_NEIGHBOURS_CODE
+        id == "H1" && isolatedCellNeighboursUnverified -> H1_NEIGHBOURS_UNVERIFIED_CODE
+        id == "H15" && rfStabilityAggregation -> H15_AGGREGATION_CODE
+        id == "H15" && rfStabilityModemPairing -> H15_MODEM_PAIRING_CODE
         id == "H12" -> H12_RETIRED_CODE
         id == "H17" -> H17_SHADOW_CODE
         else -> null
@@ -146,6 +158,10 @@ data class HeuristicReport(
         id == "H6" && taDistanceGsmCoarse -> H6_GSM_TA_TEXT
         id == "H6" && taDistanceStub -> H6_TA_STUB_TEXT
         id == "H6" && taDistanceUnverified -> H6_TA_UNVERIFIED_TEXT
+        id == "H1" && isolatedCellNoNeighbours -> H1_NO_NEIGHBOURS_TEXT
+        id == "H1" && isolatedCellNeighboursUnverified -> H1_NEIGHBOURS_UNVERIFIED_TEXT
+        id == "H15" && rfStabilityAggregation -> H15_AGGREGATION_TEXT
+        id == "H15" && rfStabilityModemPairing -> H15_MODEM_PAIRING_TEXT
         id == "H12" -> H12_RETIRED_TEXT
         id == "H17" -> H17_SHADOW_TEXT
         else -> null
@@ -186,6 +202,22 @@ data class HeuristicReport(
         /** 3.1.0 (#43) — H6 mientras no se sabe si el módem mide el TA (TimingAdvanceSanity.annotate). */
         const val H6_TA_UNVERIFIED_CODE = "ta_sin_verificar"
         const val H6_TA_UNVERIFIED_TEXT = "TA aún sin verificar: no se sabe si el módem lo mide"
+
+        /** 3.1.8 — H1 con un módem que nunca informa de vecinas (ver core/NeighbourReportingSanity). */
+        const val H1_NO_NEIGHBOURS_CODE = "sin_vecinas_modem"
+        const val H1_NO_NEIGHBOURS_TEXT = "el módem no informa de celdas vecinas"
+
+        /** 3.1.8 — H1 mientras no se sabe si el módem informa de vecinas (veredicto indeciso). */
+        const val H1_NEIGHBOURS_UNVERIFIED_CODE = "vecinas_sin_verificar"
+        const val H1_NEIGHBOURS_UNVERIFIED_TEXT = "vecinas aún sin verificar: no se sabe si el módem las informa"
+
+        /** 3.1.8 — H15 con agregación de portadoras en la misma frecuencia (ver core/RfStabilityExclusions). */
+        const val H15_AGGREGATION_CODE = "agregacion"
+        const val H15_AGGREGATION_TEXT = "el otro PCI es una portadora secundaria de esta lectura en la misma frecuencia"
+
+        /** 3.1.8 — H15 con el mismo PCI atribuido a otro sector del mismo eNodeB (ver storage/SiblingPciSharing). */
+        const val H15_MODEM_PAIRING_CODE = "emparejamiento_modem"
+        const val H15_MODEM_PAIRING_TEXT = "el módem atribuye ese PCI a otro sector de la misma estación base"
 
         /**
          * 3.1.0 — H12 retirada: siempre N/A. Con código propio para no confundirla con el `H12` de

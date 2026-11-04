@@ -47,6 +47,8 @@ object DiagnosticEngine {
                 explanation(r.isolatedCell, when {
                     r.csgCell -> CSG_NA_EXPLANATION
                     i.wifiActive -> WIFI_NA
+                    r.isolatedCellNoNeighbours -> H1_NO_NEIGHBOURS_EXPLANATION
+                    r.isolatedCellNeighboursUnverified -> H1_NEIGHBOURS_UNVERIFIED_EXPLANATION
                     i.neighborCount == 0 && i.isolationProgress != null ->
                         "N/A: sin vecinas, pendiente de confirmar (${i.isolationProgress.first}/${i.isolationProgress.second} entregas)."
                     else -> "N/A: sin lectura celular válida."
@@ -96,8 +98,12 @@ object DiagnosticEngine {
             HeuristicDiagnostic(14, "Downgrade de banda", r.bandDowngrade,
                 explanation(r.bandDowngrade, if (!i.previousBandAvailable) "N/A: falta una banda anterior válida (LTE o 5G) de la misma tecnología para comparar." else "N/A: la tecnología o banda actual no permite la comparación.")),
             HeuristicDiagnostic(15, "Estabilidad de identidad RF", r.rfStability,
-                explanation(r.rfStability, if (i.rfStabilityReadFailed) "N/A: no se pudo leer el historial RF en este ciclo."
-                    else "N/A: historial RF insuficiente (${i.rfStability?.totalObservations ?: 0}/4 observaciones).")),
+                explanation(r.rfStability, when {
+                    r.rfStabilityAggregation -> H15_AGGREGATION_EXPLANATION
+                    r.rfStabilityModemPairing -> H15_MODEM_PAIRING_EXPLANATION
+                    i.rfStabilityReadFailed -> "N/A: no se pudo leer el historial RF en este ciclo."
+                    else -> "N/A: historial RF insuficiente (${i.rfStability?.totalObservations ?: 0}/4 observaciones)."
+                })),
             HeuristicDiagnostic(16, "Coherencia de transición celular", r.transitionCoherence,
                 i.transitionCoherence.explanation),
             HeuristicDiagnostic(17, "Churn de celdas (sombra)", r.cellChurn,
@@ -120,6 +126,12 @@ object DiagnosticEngine {
     /** 3.1.0 (#43) — H6 con STUB_ZERO y H6 con la unidad aún sin veredicto. */
     const val H6_TA_STUB_EXPLANATION = "N/A: el módem devuelve 0 en celdas distintas sin medir el Timing Advance; ese 0 no es una distancia."
     const val H6_TA_UNVERIFIED_EXPLANATION = "N/A: todavía no se sabe si el módem mide el Timing Advance o devuelve un 0 de relleno; H6 espera a tenerlo claro."
+    /** 3.1.8 — H1 con un módem que no informa de vecinas, o mientras no se sabe (NeighbourReportingSanity). */
+    const val H1_NO_NEIGHBOURS_EXPLANATION = "N/A: este módem no informa nunca de celdas vecinas (sin vecinas en tres o más emplazamientos distintos); una celda sin vecinas no es aquí una señal."
+    const val H1_NEIGHBOURS_UNVERIFIED_EXPLANATION = "N/A: todavía no se sabe si el módem informa de celdas vecinas; H1 espera a tenerlo claro."
+    /** 3.1.8 — H15 con agregación en la misma frecuencia y con el emparejamiento erróneo del módem. */
+    const val H15_AGGREGATION_EXPLANATION = "N/A: el otro PCI es una portadora secundaria de esta misma lectura en la misma frecuencia (agregación de portadoras); son la misma conexión, no dos identidades."
+    const val H15_MODEM_PAIRING_EXPLANATION = "N/A: el módem atribuye el mismo PCI y la misma frecuencia a otro sector de la misma estación base; es un emparejamiento erróneo, no una alternancia."
     const val H11_FIX_IMPRECISE_EXPLANATION = "N/A: el fix GPS no tiene precisión conocida o es peor que 100 m; la posición podría estar lejos de donde se vio la celda."
     /** 3.1.0 — H12 retirada: necesitaba sondas de red y la app ya no sale a Internet. */
     const val H12_RETIRED_EXPLANATION = "N/A: regla retirada en 3.1.0 (la correlación de latencia necesitaba conexión a Internet)."

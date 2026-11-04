@@ -37,14 +37,21 @@ enum class HeuristicCatalog(
     val scorerGroup: BayesianScorer.Group,
     /** Por qué la familia de episodio no corresponde al grupo del scorer; null si corresponden. */
     val familyDiffersFromScorer: String?,
-    private val statusOf: (HeuristicReport) -> HeuristicStatus
+    private val statusOf: (HeuristicReport) -> HeuristicStatus,
+    /**
+     * 3.1.8 — Fuerza de la regla para abrir un episodio multiseñal (ver ThreatEpisodeTracker). WEAK:
+     * peso bajo y propensa a limitaciones del módem; no puede ser por sí sola la segunda familia.
+     */
+    val episodeStrength: EpisodeStrength = EpisodeStrength.STRONG
 ) {
-    ISOLATED_CELL("H1", "isolated", Family.RF_DOMINANCE, G.RF_DOMINANCE, null, { it.isolatedCell }),
+    // 3.1.8 — H1 y H4 son WEAK para los episodios: H1 falla con módems que no dan vecinas y H4 con
+    // MVNO y fronteras; con LR de 3,5 y 2,0 no bastan para que una segunda familia abra un episodio.
+    ISOLATED_CELL("H1", "isolated", Family.RF_DOMINANCE, G.RF_DOMINANCE, null, { it.isolatedCell }, EpisodeStrength.WEAK),
     POWER_JUMP("H2", "powerJump", Family.RF_DOMINANCE, G.RF_DOMINANCE, null, { it.powerJump }),
     // 3.0 (corte de campaña) — H3 compara el MCC de la servidora con el de la SIM (no con las vecinas), con
     // roaming y frontera como abstención: ver MccConsistencyRule. Mismo peso y misma familia.
     MCC_CONSISTENCY("H3", "mccMismatch", Family.IDENTITY, G.INDEPENDENT, null, { it.mccConsistency }),
-    MNC_COUNT("H4", "mncCount", Family.IDENTITY, G.WEAK_IDENTITY, null, { it.mncCount }),
+    MNC_COUNT("H4", "mncCount", Family.IDENTITY, G.WEAK_IDENTITY, null, { it.mncCount }, EpisodeStrength.WEAK),
     TAC_DEVIATION("H5", "tacDev", Family.IDENTITY, G.WEAK_IDENTITY, null, { it.tacDeviation }),
     TA_DISTANCE("H6", "taDistance", Family.MOBILITY, G.RF_DOMINANCE,
         "Proximidad: para el scorer es la misma señal dominante que H2/H7; para el episodio, movilidad.", { it.taDistance }),
@@ -71,6 +78,9 @@ enum class HeuristicCatalog(
         "En sombra: su familia será movilidad cuando se evalúe; hasta entonces no tiene LR.", { it.cellChurn });
 
     fun status(report: HeuristicReport): HeuristicStatus = statusOf(report)
+
+    /** 3.1.8 — Fuerza para los episodios multiseñal. */
+    enum class EpisodeStrength { STRONG, WEAK }
 
     /** 3.0 (corte de campaña) — ¿Su fallo es evidencia de amenaza? No para los avisos de calidad de dato (H8). */
     val isEvidence: Boolean get() = scorerGroup != G.NOT_SCORED

@@ -297,6 +297,27 @@ private val replacements = linkedMapOf(
     "fix GPS de más de 60 s o sin edad conocida" to "GPS fix older than 60 s or of unknown age",
     // 3.0 — Reinicio del watchdog de callbacks.
     "Watchdog: callbacks de telefonía reiniciados;" to "Watchdog: telephony callbacks restarted;",
+    // 3.1.8 — H1 con módems que no dan vecinas (NeighbourReportingSanity, HeuristicReport, DiagnosticEngine).
+    "este módem no informa nunca de celdas vecinas (sin vecinas en tres o más emplazamientos distintos); una celda sin vecinas no es aquí una señal" to
+        "this modem never reports neighbouring cells (no neighbours on three or more distinct sites); a cell without neighbours is not a signal here",
+    "todavía no se sabe si el módem informa de celdas vecinas; H1 espera a tenerlo claro" to
+        "it is not yet known whether the modem reports neighbouring cells; H1 waits until it is clear",
+    "vecinas aún sin verificar: no se sabe si el módem las informa" to "neighbours not verified yet: unknown whether the modem reports them",
+    "el módem no informa de celdas vecinas (" to "the modem does not report neighbouring cells (",
+    " emplazamientos distintos sin ninguna); H1 no se evalúa." to " distinct sites without any); H1 is not evaluated.",
+    "el módem informa de celdas vecinas; H1 se evalúa." to "the modem reports neighbouring cells; H1 is evaluated.",
+    "el módem no informa de celdas vecinas" to "the modem does not report neighbouring cells",
+    "Vecinas GSM:" to "Neighbours GSM:",
+    "Vecinas UMTS:" to "Neighbours UMTS:",
+    "Vecinas LTE:" to "Neighbours LTE:",
+    "Vecinas NR:" to "Neighbours NR:",
+    // 3.1.8 — H15 con agregación en la misma frecuencia y con el emparejamiento erróneo del módem.
+    "el otro PCI es una portadora secundaria de esta misma lectura en la misma frecuencia (agregación de portadoras); son la misma conexión, no dos identidades" to
+        "the other PCI is a secondary carrier of this same reading on the same frequency (carrier aggregation); they are the same connection, not two identities",
+    "el módem atribuye el mismo PCI y la misma frecuencia a otro sector de la misma estación base; es un emparejamiento erróneo, no una alternancia" to
+        "the modem attributes the same PCI and frequency to another sector of the same base station; it is a wrong pairing, not an alternation",
+    "el otro PCI es una portadora secundaria de esta lectura en la misma frecuencia" to "the other PCI is a secondary carrier of this reading on the same frequency",
+    "el módem atribuye ese PCI a otro sector de la misma estación base" to "the modem attributes that PCI to another sector of the same base station",
     // 3.1.7 (#49) — Recuperación de los callbacks de telefonía (TelephonyRecoveryLog).
     "Sin celdas: la ubicación del sistema está apagada; no se reinician los callbacks de telefonía." to "No cells: the system location is off; telephony callbacks are not restarted.",
     "Sin celdas: falta el permiso de ubicación precisa; no se reinician los callbacks de telefonía." to "No cells: the precise location permission is missing; telephony callbacks are not restarted.",

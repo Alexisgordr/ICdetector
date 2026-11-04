@@ -241,6 +241,8 @@ class MiniICService : Service() {
     private var lastIncidentIdentity: String? = null
     // v2.1 — ¿el TA de este módem es una medida o un campo sin rellenar? Ver TimingAdvanceSanity.
     private val taSanity = com.alexisgordr.icdetector.core.TimingAdvanceSanity()
+    // 3.1.8 — ¿este módem informa de vecinas? Sin veredicto REAL, H1 no se evalúa. Ver NeighbourReportingSanity.
+    private val neighbourSanity = com.alexisgordr.icdetector.core.NeighbourReportingSanity()
 
     // Caché del prefetch de BD (heurísticas 11 y 13) para no repetir las consultas SQLite
     // en cada ciclo cuando estás parado en la misma celda. Se invalida al cambiar de celda,
@@ -561,6 +563,7 @@ class MiniICService : Service() {
             prefs.getString(com.alexisgordr.icdetector.core.LegacyNetworkAlertMode.PREF_KEY, null)
         )
         restoreTaSanityEvidence()            // evidencia de TA superviviente a reinicios (v2.5)
+        restoreNeighbourSanityEvidence()     // 3.1.8 — evidencia de vecinas del módem (H1)
 
         try {
             // v2.10.7 — Canal de notificaciones, no de alarma. STREAM_ALARM ignora el modo silencio
@@ -1066,6 +1069,15 @@ class MiniICService : Service() {
             val neighbors = com.alexisgordr.icdetector.core.ServingCellSelection.neighbours(list)
             val nonServingContext = com.alexisgordr.icdetector.core.ServingCellSelection.nonServingEntries(list)
             val activeRaw = list.firstOrNull { it.isRegistered }
+            // 3.1.8 — Cada entrega con servidora alimenta la ventana de vecinas de su tecnología, antes
+            // del análisis (como el TA): el veredicto de esta lectura ya la cuenta.
+            val neighbourVerdict = activeRaw?.let { serving ->
+                val before = neighbourSanity.verdict(serving.radioTech)
+                if (neighbourSanity.observe(serving, neighbors)) persistNeighbourSanityEvidence()
+                neighbourSanity.verdict(serving.radioTech).also { after ->
+                    if (after != before) logNeighbourVerdict(serving.radioTech, after)
+                }
+            } ?: com.alexisgordr.icdetector.core.NeighbourReportingSanity.Verdict.UNKNOWN
             // Milisegundos desde el arranque de la celda registrada aceptada por el parser.
             // 3.0 — Sin marca de tiempo (o 0), desconocido: IsolatedCellConfidence lo trata como fresco.
             val observationToken = activeObservationToken?.takeIf { it > 0L }
@@ -1377,7 +1389,9 @@ class MiniICService : Service() {
                             locationAccuracyM = observationContext.fix?.accuracyM,
                             // 3.0 (corte de campaña) — H3 (servidora frente a SIM) usa el ServiceState de ESTA
                             // lectura, el mismo que se guarda en la fila.
-                            serviceState = observationContext.service
+                            serviceState = observationContext.service,
+                            // 3.1.8 — H1 solo con un módem que informa de vecinas.
+                            neighbourReporting = neighbourVerdict
                         )
                         com.alexisgordr.icdetector.core.LocalCellTrustEngine.apply(
                             analyzed,
@@ -1823,6 +1837,34 @@ class MiniICService : Service() {
                 )
             }
         } catch (_: Exception) {}
+    }
+
+    /** 3.1.8 — Recupera la ventana de vecinas del módem; corrupta o vacía, se empieza de cero. */
+    private fun restoreNeighbourSanityEvidence() {
+        try {
+            neighbourEvidenceStore().restore(neighbourSanity)
+            com.alexisgordr.icdetector.core.NeighbourReportingSanity.EVIDENCE_RADIOS
+                .filter { neighbourSanity.verdict(it) == com.alexisgordr.icdetector.core.NeighbourReportingSanity.Verdict.NO_NEIGHBOURS }
+                .forEach { logNeighbourVerdict(it, com.alexisgordr.icdetector.core.NeighbourReportingSanity.Verdict.NO_NEIGHBOURS) }
+        } catch (_: Exception) {}
+    }
+
+    /** 3.1.8 — Guarda la ventana de vecinas (veredicto nuevo o cada 30 entregas). */
+    private fun persistNeighbourSanityEvidence() {
+        try { neighbourEvidenceStore().persist(neighbourSanity) } catch (_: Exception) {}
+    }
+
+    private fun neighbourEvidenceStore() = com.alexisgordr.icdetector.core.NeighbourReportingEvidenceStore(
+        SharedPreferencesEvidencePrefs(getSharedPreferences("miniic_prefs", MODE_PRIVATE))
+    )
+
+    /** 3.1.8 — Una línea en el terminal cuando cambia el veredicto de vecinas de una tecnología. */
+    private fun logNeighbourVerdict(
+        radio: com.alexisgordr.icdetector.models.RadioTech,
+        verdict: com.alexisgordr.icdetector.core.NeighbourReportingSanity.Verdict
+    ) {
+        com.alexisgordr.icdetector.core.NeighbourReportingSanity.logLine(radio, verdict, neighbourSanity.distinctSites(radio))
+            ?.let { appendLog("[RADIO]", it) }
     }
 
     /** Guarda la ventana de TA. Se llama cuando [TimingAdvanceSanity.observe] lo pide (veredicto nuevo o cada 30). */

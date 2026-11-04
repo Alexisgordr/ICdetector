@@ -192,7 +192,13 @@ object ThreatAnalyzer {
          * 3.0 (corte de campaña) — ServiceState de esta observación (el del contexto capturado al recibirla):
          * H3 compara el MCC de la servidora con el de la SIM y mira el roaming. Null = N/A.
          */
-        serviceState: ServiceStateSnapshot? = null
+        serviceState: ServiceStateSnapshot? = null,
+        /**
+         * 3.1.8 — Veredicto de [NeighbourReportingSanity] para la tecnología de [active]: solo con REAL
+         * se evalúa H1. El servicio pasa siempre el suyo; el valor por defecto (REAL) es para los
+         * tests y escenarios de la JVM, en los que las vecinas sí llegan.
+         */
+        neighbourReporting: NeighbourReportingSanity.Verdict = NeighbourReportingSanity.Verdict.REAL
     ): CellData {
         val reasons = mutableListOf<String>()
         var score = 100
@@ -222,7 +228,11 @@ object ThreatAnalyzer {
         // Una celda CSG nueva se evalúa como cualquier otra.
         val csgCell = CsgExemption.applies(active.csg?.indicator == true, reputation)
 
-        var eIsolated = !isWifiActive && !csgCell
+        // 3.1.8 — Un módem que nunca informa de vecinas (o mientras no se sabe) no puede fallar H1:
+        // «sin vecinas» describiría el firmware, no la red. N/A con su motivo, como H6 con el TA.
+        val h1NoNeighbours = !isWifiActive && !csgCell && neighbourReporting == NeighbourReportingSanity.Verdict.NO_NEIGHBOURS
+        val h1NeighboursUnverified = !isWifiActive && !csgCell && neighbourReporting == NeighbourReportingSanity.Verdict.UNKNOWN
+        var eIsolated = !isWifiActive && !csgCell && !h1NoNeighbours && !h1NeighboursUnverified
         var ePowerJump = false
         var eMcc = false
         var eMncCount = false
@@ -235,6 +245,9 @@ object ThreatAnalyzer {
         var eSignalBaseline = false
         var eBandDowngrade = false
         var eRfStability = false
+        // 3.1.8 — H15 se abstiene por agregación en la misma frecuencia o por emparejamiento del módem.
+        var rfStabilityAggregation = false
+        var rfStabilityModemPairing = false
         val eTransitionCoherence = transitionCoherence.status != HeuristicStatus.NOT_EVALUATED
 
         // 1. Neighbor analysis
@@ -243,7 +256,9 @@ object ThreatAnalyzer {
         // confirmado 3 entregas seguidas, la regla todavía no sabe: N/A, no "superada".
         // Sin vecinas y con señal débil sí se evalúa: los datos están y la condición (celda
         // FUERTE y sola) no se da; una celda débil y sola es normal en zona rural.
-        if (!isWifiActive && !csgCell && neighbors.isEmpty() && active.dbm >= -80) {
+        //
+        // 3.1.8 — Y solo si el módem informa de vecinas (NeighbourReportingSanity.Verdict.REAL).
+        if (eIsolated && neighbors.isEmpty() && active.dbm >= -80) {
             if (isolatedCellConfirmed) {
                 hIsolated = false
                 reasons.add("Celda aislada")
@@ -641,27 +656,55 @@ object ThreatAnalyzer {
                 // independientes. Lecturas consecutivas de un único handover no son persistencia.
                 // Un reemplazo que permanece estable tampoco es H15: es reconfiguración y lo trata
                 // la cuarentena histórica. H15 conserva así su significado estricto de alternancia.
-                val pciFlapping = if (st.pciByArfcn.isNotEmpty()) {
+                //
+                // 3.1.8 — [excluded] (ARFCN -> PCI) se descarta antes de evaluar la alternancia.
+                fun flapping(excluded: Map<Int, Set<Int>>): Boolean = if (st.pciByArfcn.isNotEmpty()) {
                     st.pciByArfcn.any { (carrier, counts) ->
-                        val solid = solidSet(counts)
+                        val drop = excluded[carrier].orEmpty()
+                        val solid = solidSet(counts.filter { it.first !in drop })
                         if (solid.size < 2) return@any false
                         val recurring = st.recentPciEpisodesByArfcn[carrier].orEmpty()
-                            .filter { it.second >= 2 }.map { it.first }.toSet()
+                            .filter { it.second >= 2 && it.first !in drop }.map { it.first }.toSet()
                         solid.intersect(recurring).size >= 2
                     }
                 } else {
                     // Compatibilidad: historial sin desglose por portadora (p. ej. tests o filas
-                    // muy antiguas sin ARFCN). Se mantiene la regla global de v2.0.
+                    // muy antiguas sin ARFCN). Se mantiene la regla global de v2.0, sin exclusiones:
+                    // sin portadora no se puede saber qué PCI es de qué frecuencia.
                     val solidPci = solidSet(st.distinctPci)
                     val recurring = st.recentPciEpisodes.filter { it.second >= 2 }
                         .map { it.first }.toSet()
                     solidPci.intersect(recurring).size >= 2
                 }
 
-                if (pciFlapping) {
-                    hRfStability = false
-                    reasons.add(com.alexisgordr.icdetector.models.StoredReasons.H15_REASON)
-                    score -= 30
+                // 3.1.8 — Dos casos de campo (Galaxy S22, 226-10) en los que dos PCI en la misma
+                // portadora no son dos identidades:
+                //  a) Agregación en la MISMA frecuencia: la servidora 2950/259 llevaba como
+                //     portadora secundaria LTE:2950:87 en esa misma lectura. Un clon no puede
+                //     agregar portadoras con la red del operador, así que un PCI que es secundaria
+                //     de esta lectura en este ARFCN no cuenta (`H15(agregacion)`).
+                //  b) Emparejamiento erróneo del módem: el mismo PCI+ARFCN atribuido en 48 h a otro
+                //     sector del mismo eNodeB (CellRfStability.pciSharedWithSiblings). No cuenta
+                //     para ninguna de las dos celdas (`H15(emparejamiento_modem)`).
+                // Solo abstienen cuando son ellas las que deshacen la alternancia: si con las
+                // exclusiones sigue habiendo dos PCI alternando, H15 falla como antes.
+                if (flapping(emptyMap())) {
+                    val aggregated = RfStabilityExclusions.secondaryPcisByArfcn(active)
+                    when {
+                        !flapping(aggregated) -> {
+                            eRfStability = false
+                            rfStabilityAggregation = true
+                        }
+                        !flapping(RfStabilityExclusions.merge(aggregated, st.pciSharedWithSiblings)) -> {
+                            eRfStability = false
+                            rfStabilityModemPairing = true
+                        }
+                        else -> {
+                            hRfStability = false
+                            reasons.add(com.alexisgordr.icdetector.models.StoredReasons.H15_REASON)
+                            score -= 30
+                        }
+                    }
                 }
             }
         }
@@ -726,6 +769,10 @@ object ThreatAnalyzer {
             taDistanceGsmCoarse = taGsmCoarse,
             taDistanceStub = taStub,
             taDistanceUnverified = taUnverified,
+            isolatedCellNoNeighbours = h1NoNeighbours,
+            isolatedCellNeighboursUnverified = h1NeighboursUnverified,
+            rfStabilityAggregation = rfStabilityAggregation,
+            rfStabilityModemPairing = rfStabilityModemPairing,
             mncCount = status(eMncCount, hMncCount),
             tacDeviation = status(eTac, hTac),
             taDistance = status(eTa, hTa),

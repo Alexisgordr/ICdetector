@@ -53,7 +53,9 @@ class StableSiteContextPolicyTest {
         temporal.apply(clean)
         assertFalse(temporal.inConfirmation)
 
-        val tracker = ThreatEpisodeTracker { now }
+        // 3.1.8 — Sin mínimo de confianza: estas células tienen anomalyConfidence 0 y lo que se mide es
+        // hasOpenEpisode (el mínimo tiene su test en ThreatEpisodeTrackerTest).
+        val tracker = ThreatEpisodeTracker(minConfidence = 0f) { now }
         tracker.apply(clean.copy(heuristicReport = HeuristicReport(powerJump = HeuristicStatus.FAILED)), 1L)
         assertFalse(tracker.hasOpenEpisode())
         now += 5_000

@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.alexisgordr.icdetector.models.CellData
 import com.alexisgordr.icdetector.models.LOCAL_TRUST_RECONFIGURATION_REASON
+import com.alexisgordr.icdetector.models.HeuristicStatus
 import com.alexisgordr.icdetector.models.RadioTech
 import com.alexisgordr.icdetector.models.SUBTHRESHOLD_PREFIX
 import com.alexisgordr.icdetector.core.ThreatAnalyzer
@@ -200,6 +201,31 @@ class CellDbHelperTrustEvidenceTest {
         assertTrue(recovered.pciByArfcn.getValue(2850).toMap().getValue(48) >= 25)
     }
 
+    @Test
+    fun h15PciSharedWithASiblingSectorIsReadFromTheLast48Hours() {
+        // 3.1.8 — El módem atribuye el PCI 200 del 2850 también a otro sector del mismo eNodeB
+        // (79591690 y 79591682: eNB 310905). Las filas de otro eNB, de otra portadora o de hace más
+        // de 48 h no cuentan.
+        seedH15Baseline()
+        val now = System.currentTimeMillis()
+        listOf(48, 200, 48, 200).forEachIndexed { index, pci ->
+            insertH15Row(now - 60_000 + index * 1_000L, pci, if (index == 0) "OK" else H15_REASON, if (index == 0) 100 else 70)
+        }
+        insertH15Row(now - 30_000, 200, "OK", 100, cid = "79591682")              // sector hermano
+        insertH15Row(now - 30_000, 48, "OK", 100, cid = "79591946")               // otro eNB
+        insertH15Row(now - 30_000, 48, "OK", 100, cid = "79591682", arfcn = 3350) // otra portadora
+        insertH15Row(now - 3 * DAY_MS, 48, "OK", 100, cid = "79591682")           // fuera de las 48 h
+
+        val evidence = checkNotNull(helper.getCellRfStability(CID_H15, MNC, TAC, MCC, RadioTech.LTE)) { "lectura RF fallida" }
+        assertEquals(mapOf(2850 to setOf(200)), evidence.pciSharedWithSiblings)
+        val report = ThreatAnalyzer.analyzeThreats(
+            active = cell(pci = 48, arfcn = 2850).copy(cellId = CID_H15),
+            neighbors = emptyList(), cellChangeHistory = emptyList(), currentLocation = null, rfStability = evidence
+        ).heuristicReport
+        assertTrue(report.rfStabilityModemPairing)
+        assertEquals(HeuristicStatus.NOT_EVALUATED, report.rfStability)
+    }
+
     private fun analyzeH15(evidence: com.alexisgordr.icdetector.models.CellRfStability): Boolean =
         ThreatAnalyzer.analyzeThreats(
             active = cell(pci = 48, arfcn = 2850).copy(cellId = CID_H15),
@@ -214,12 +240,12 @@ class CellDbHelperTrustEvidenceTest {
         repeat(4) { insertH15Row(System.currentTimeMillis() - it * 1_000L, 48, "OK", 100) }
     }
 
-    private fun insertH15Row(timestampMs: Long, pci: Int, failed: String, score: Int) {
+    private fun insertH15Row(timestampMs: Long, pci: Int, failed: String, score: Int, cid: String = CID_H15, arfcn: Int = 2850) {
         val values = ContentValues().apply {
             put(CellDbHelper.COLUMN_TIMESTAMP,
                 SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date(timestampMs)))
             put(CellDbHelper.COLUMN_NET_TYPE, "4G LTE")
-            put(CellDbHelper.COLUMN_CID, CID_H15)
+            put(CellDbHelper.COLUMN_CID, cid)
             put(CellDbHelper.COLUMN_MNC, MNC)
             put(CellDbHelper.COLUMN_TAC, TAC)
             put(CellDbHelper.COLUMN_MCC, MCC)
@@ -228,7 +254,7 @@ class CellDbHelperTrustEvidenceTest {
             put(CellDbHelper.COLUMN_SCORE, score)
             put(CellDbHelper.COLUMN_FAILED_H, failed)
             put(CellDbHelper.COLUMN_PCI, pci)
-            put(CellDbHelper.COLUMN_ARFCN, 2850)
+            put(CellDbHelper.COLUMN_ARFCN, arfcn)
             put(CellDbHelper.COLUMN_RADIO, RadioTech.LTE.name)
         }
         check(helper.writableDatabase.insertOrThrow(CellDbHelper.TABLE_HISTORY, null, values) > 0)

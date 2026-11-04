@@ -29,7 +29,9 @@ class EvidenceIndependenceDocsTest {
             .forEach { assertTrue(it, kdoc.contains(it)) }
         // Lo que el comentario afirma, en el código: 30 s de mantenimiento y renovación solo con evidencia nueva.
         assertTrue(tracker.contains("private val promotionHoldMs: Long = 30_000L"))
-        assertTrue(tracker.contains("if (acceptedEvidence && gateReached) {"))
+        // 3.1.8 — Además, una regla STRONG distinta de H15 (dentro de gateReached) y la confianza mínima.
+        assertTrue(tracker.contains("if (acceptedEvidence && gateReached && confident) {"))
+        assertTrue(tracker.contains("distinctObservations >= 2 && strongEnough"))
     }
 
     @Test fun `local trust comment says the second signal is not independent`() {

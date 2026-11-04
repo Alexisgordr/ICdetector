@@ -18,9 +18,13 @@ internal object LteSite {
     fun key(cell: CellData): String? {
         if (cell.radioTech != RadioTech.LTE) return null
         if (!known(cell.mcc) || !known(cell.mnc)) return null
-        val eci = cell.cellId.toLongOrNull()?.takeIf { it in 0..0x0FFF_FFFFL } ?: return null
-        return "${cell.mcc}-${cell.mnc}-${eci shr 8}"
+        val enb = enodeB(cell.cellId) ?: return null
+        return "${cell.mcc}-${cell.mnc}-$enb"
     }
+
+    /** 3.1.8 — Número de eNodeB de un Cell ID LTE (ECI >> 8), o null si no es un ECI válido. */
+    fun enodeB(cellId: String): Long? =
+        cellId.toLongOrNull()?.takeIf { it in 0..0x0FFF_FFFFL }?.let { it shr 8 }
 
     private fun known(value: String) = value.isNotBlank() && value != "N/A"
 }

@@ -33,6 +33,10 @@ package com.alexisgordr.icdetector.models
  *
  * Clave del mapa = ARFCN observado; [UNKNOWN_ARFCN] agrupa las filas antiguas sin ARFCN
  * registrado. Vacío = historial sin datos de portadora → H15 usa la lógica global anterior.
+ *
+ * 3.1.8 — [pciSharedWithSiblings]: PCI que, en la ventana reciente (48 h) y en la misma portadora,
+ * el módem atribuye también a otro Cell ID del MISMO eNodeB (otro sector). Un emparejamiento
+ * erróneo del módem, no una alternancia: H15 no los cuenta (ver ThreatAnalyzer, regla 15).
  */
 data class CellRfStability(
     val totalObservations: Int,
@@ -51,7 +55,12 @@ data class CellRfStability(
      * del mismo PCI dentro de la misma portadora; solo volver a ese PCI después de observar otro
      * PCI en esa portadora abre un episodio nuevo. No depende de un intervalo temporal arbitrario.
      */
-    val recentPciEpisodesByArfcn: Map<Int, List<Pair<Int, Int>>> = emptyMap()
+    val recentPciEpisodesByArfcn: Map<Int, List<Pair<Int, Int>>> = emptyMap(),
+    /**
+     * 3.1.8 — ARFCN -> PCI de esta celda que en las últimas 48 h aparecen también, con ese mismo
+     * ARFCN, en otro Cell ID del mismo eNodeB ([com.alexisgordr.icdetector.core.LteSite]). Solo LTE.
+     */
+    val pciSharedWithSiblings: Map<Int, Set<Int>> = emptyMap()
 ) {
     companion object {
         /** Clave para observaciones sin ARFCN registrado (filas anteriores a la migración v6). */

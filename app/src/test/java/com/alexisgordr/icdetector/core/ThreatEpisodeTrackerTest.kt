@@ -11,7 +11,13 @@ import org.junit.Test
 
 class ThreatEpisodeTrackerTest {
     private var now = 0L
-    private fun tracker() = ThreatEpisodeTracker(windowMs = 90_000L, promotionHoldMs = 30_000L) { now }
+    /**
+     * 3.1.8 — Los tests de mecánica (ventana, retención, tokens, handover) usan células con
+     * anomalyConfidence 0, así que desactivan el mínimo de confianza (minConfidence = 0): lo que miden
+     * no cambia. El mínimo y la fuerza de las reglas tienen sus propios tests, al final.
+     */
+    private fun tracker(minConfidence: Float = 0f) =
+        ThreatEpisodeTracker(windowMs = 90_000L, promotionHoldMs = 30_000L, nowMs = { now }, minConfidence = minConfidence)
 
     private fun cell(report: HeuristicReport, cid: String = "100") = CellData(
         isRegistered = true, networkType = "4G LTE", cellId = cid, mnc = "07",
@@ -190,5 +196,107 @@ class ThreatEpisodeTrackerTest {
         now += 3_000
         val other = cell(HeuristicReport(), "200").copy(securityScore = 100, suspiciousReason = null)
         assertFalse(t.apply(other, 23_000L, true).promoted)
+    }
+    // --- 3.1.8: fuerza de las reglas y confianza mínima ------------------------------------------
+
+    /** Una observación con la confianza que le daría el analizador a esos fallos (sin amortiguar). */
+    private fun observed(report: HeuristicReport, cid: String = "100"): CellData {
+        val keys = HeuristicCatalog.values()
+            .filter { it.isEvidence && it.status(report) == HeuristicStatus.FAILED }.map { it.scorerKey }
+        return cell(report, cid).copy(anomalyConfidence = BayesianScorer.calculate(keys, "PENDING"))
+    }
+
+    private val h1 = HeuristicReport(isolatedCell = HeuristicStatus.FAILED)
+    private val h15 = HeuristicReport(rfStability = HeuristicStatus.FAILED)
+
+    @Test fun `H1 and H4 are WEAK for episodes, every other rule STRONG`() {
+        HeuristicCatalog.values().forEach {
+            val expected = if (it.id in setOf("H1", "H4")) HeuristicCatalog.EpisodeStrength.WEAK else HeuristicCatalog.EpisodeStrength.STRONG
+            assertEquals(it.id, expected, it.episodeStrength)
+        }
+        assertEquals(5.0f, ThreatEpisodeTracker.EPISODE_MIN_CONFIDENCE)
+    }
+
+    @Test fun `the report case - H1 and H15 at 2,9 percent - never opens an episode or confirms`() {
+        val t = ThreatEpisodeTracker(windowMs = 90_000L, promotionHoldMs = 30_000L, nowMs = { now })
+        val step = chain(t, TemporalConfidence(elapsedRealtimeMs = { now }))
+        assertEquals("H15 sola, como en el informe", 2.9f, observed(h15).anomalyConfidence, 0.05f)
+        var token = 0L
+        repeat(30) { i ->
+            now += 5_000
+            val r = step(observed(if (i % 2 == 0) h1 else h15), ++token)
+            assertFalse("ciclo $i", r.isSuspicious)
+            assertEquals(0, r.temporalProgress.phase)
+        }
+    }
+
+    @Test fun `H1 and H15 do not open an episode even without the confidence minimum`() {
+        // Fuerza: H1 es WEAK y H15 sola no basta; hace falta una regla STRONG distinta de H15.
+        val t = tracker()
+        assertFalse(t.apply(cell(h1), 1L, true).promoted)
+        now += 5_000
+        assertFalse(t.apply(cell(h15), 2L, true).promoted)
+        now += 5_000
+        assertFalse(t.apply(cell(HeuristicReport(isolatedCell = HeuristicStatus.FAILED, rfStability = HeuristicStatus.FAILED)), 3L, true).promoted)
+    }
+
+    @Test fun `two WEAK rules from two families do not open an episode`() {
+        val t = tracker()
+        t.apply(cell(h1), 1L, true)
+        now += 5_000
+        val r = t.apply(cell(HeuristicReport(mncCount = HeuristicStatus.FAILED)), 2L, true)
+        assertEquals(setOf(ThreatEpisodeTracker.Family.RF_DOMINANCE, ThreatEpisodeTracker.Family.IDENTITY), r.families)
+        assertFalse(r.promoted)
+    }
+
+    @Test fun `H2 and H15 open an episode`() {
+        val t = tracker(minConfidence = ThreatEpisodeTracker.EPISODE_MIN_CONFIDENCE)
+        assertFalse(t.apply(observed(HeuristicReport(powerJump = HeuristicStatus.FAILED)), 1L, true).promoted)
+        now += 5_000
+        val both = observed(HeuristicReport(powerJump = HeuristicStatus.FAILED, rfStability = HeuristicStatus.FAILED))
+        assertTrue(both.anomalyConfidence >= 5f)
+        val r = t.apply(both, 2L, true)
+        assertTrue(r.promoted)
+        assertTrue(r.cell.isSuspicious)
+    }
+
+    @Test fun `H3 and H1 open an episode - H3 is STRONG`() {
+        val t = tracker(minConfidence = ThreatEpisodeTracker.EPISODE_MIN_CONFIDENCE)
+        t.apply(observed(h1), 1L, true)
+        now += 5_000
+        val r = t.apply(observed(HeuristicReport(mccConsistency = HeuristicStatus.FAILED, isolatedCell = HeuristicStatus.FAILED)), 2L, true)
+        assertTrue(r.promoted)
+    }
+
+    @Test fun `H15 with a STRONG rule of another family opens without the confidence minimum`() {
+        val t = tracker()
+        t.apply(cell(h15), 1L, true)
+        now += 5_000
+        assertTrue(t.apply(cell(HeuristicReport(pingPong = HeuristicStatus.FAILED)), 2L, true).promoted)
+    }
+
+    @Test fun `below the confidence minimum no observation starts the episode`() {
+        // H2 (2,7 %) y luego H15 (2,9 %), cada una en su observación: ninguna llega al 5 %. Ninguna
+        // regla sola llega (la mayor, H3, da 4,3 %): con el 5 % la observación que abre el episodio
+        // tiene que fallar reglas de dos grupos del scorer.
+        val t = ThreatEpisodeTracker(windowMs = 90_000L, promotionHoldMs = 30_000L, nowMs = { now })
+        t.apply(observed(HeuristicReport(powerJump = HeuristicStatus.FAILED)), 1L, true)
+        now += 5_000
+        assertFalse(t.apply(observed(h15), 2L, true).promoted)
+        assertTrue(observed(HeuristicReport(mccConsistency = HeuristicStatus.FAILED)).anomalyConfidence < 5f)
+    }
+
+    @Test fun `the minimum is configurable for the calibration`() {
+        val t = tracker(minConfidence = 2.5f)
+        t.apply(observed(HeuristicReport(powerJump = HeuristicStatus.FAILED)), 1L, true)
+        now += 5_000
+        assertTrue(t.apply(observed(h15), 2L, true).promoted)
+    }
+
+    @Test fun `the service uses the default minimum`() {
+        val main = listOf(java.io.File("src/main/java"), java.io.File("app/src/main/java")).first { it.exists() }
+        val service = main.resolve("com/alexisgordr/icdetector/service/MiniICService.kt").readText()
+        val decl = service.substringAfter("private val threatEpisodeTracker = ").substringBefore("\n    )")
+        assertFalse(decl.contains("minConfidence"))
     }
 }
