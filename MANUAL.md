@@ -86,7 +86,7 @@ is not supported.
 
 **3.1.0 needs a full reinstall as well.** It is a design update together with a security update
 that fixes bugs, and several of the fixes change how rules are evaluated, so data from 3.0 and 3.1.0
-cannot be mixed. Export what you want to keep, uninstall the app, install 3.1.7 and choose **Start
+cannot be mixed. Export what you want to keep, uninstall the app, install 3.1.8 and choose **Start
 from scratch** on the first start (restoring a 3.0 backup would bring the old data back). Set the
 location mode again afterwards.
 
@@ -716,6 +716,16 @@ explanation names the missing prerequisite.
 **H1 (isolated cell)** with no neighbours and strong signal shows *"pending confirmation (x/3
 deliveries)"* until three fresh deliveries confirm the isolation; only then can it fail.
 
+From 3.1.8 H1 is evaluated only once the app knows that the modem reports neighbours at all. Some
+modems never do (on the phone of #51 every delivery came with no neighbours), and there *no
+neighbours* describes the firmware, not the network. The app keeps a window of the last 200
+deliveries per technology: if more than 5 % brought neighbours, the modem reports them and H1 is
+evaluated as before; if none did across three or more different sites (eNodeB on LTE), H1 is `N/A`
+(`H1(sin_vecinas_modem)`); in between, and on a fresh install, H1 is `N/A` too
+(`H1(vecinas_sin_verificar)`). The verdict can change both ways and survives restarts; the terminal
+writes one line when it changes. The cost: in a truly rural area with no neighbours on three base
+stations in a row, H1 abstains as well.
+
 ### H16: mobility sanity
 
 The **MOBILITY SANITY · H16** card audits a real serving-cell transition. It combines the distance
@@ -844,8 +854,8 @@ ICdetection does not confirm a threat from one suspicious cycle:
 1. **`1/3` — observation begins.** An incident opens and forensic capture starts, including the
    pre-event buffer.
 2. **`2/3` — suspicion persists.** A second consecutive cycle remains suspicious.
-3. **`3/3` — confirmed incident.** The behaviour persisted for the confirmation window. The app records
-   the confirmation and posts a **Network anomaly confirmed** notification once per episode on the
+3. **`3/3` — persistent incident.** The behaviour persisted for the confirmation window. The app records
+   it and posts a **Repeated warning (3/3): network anomaly** notification once per episode on the
    *Security alerts* channel, which sounds as that channel allows (there is no separate tone).
 
 A single or weak anomaly needs three distinct modem observations. If two or more high-value checks —
@@ -864,7 +874,12 @@ to start or renew this; after that the mark is held for up to 30 s even if the c
 has no failures, and a handover ends it. A held observation without new failing evidence neither
 advances nor breaks the temporal phases: the hold only bridges normal gaps. An episode alarm needs
 three promoted observations that each bring fresh failing evidence (of any family), so the two
-failures that open it are not enough on their own. Different families are not proof of independent evidence: they can share inputs and
+failures that open it are not enough on their own. From 3.1.8 two more conditions apply to start or
+renew it: among the failed rules there must be a strong one other than H15 (H1, isolated cell, and
+H4, MNC count, are weak: a modem that gives no neighbours or a border full of MVNOs is enough to
+fail them), and the observation that starts or renews it needs an anomaly confidence of at least
+5 %. No single rule reaches 5 % on its own (the highest, H3, gives 4.3 %), so that observation has
+to fail rules of two different scorer groups. The value will be calibrated with campaign data. Different families are not proof of independent evidence: they can share inputs and
 causes (see *Shared evidence*).
 
 If the condition returns to normal before `3/3`, the episode stays in incident history but is not
@@ -873,7 +888,8 @@ presented as a confirmed threat.
 ### Incident states
 
 - **OBSERVING:** suspicion started but has not reached confirmation.
-- **CONFIRMED:** the episode reached `3/3`.
+- **PERSISTENT** (`CONFIRMED` in the database and the exports): the episode reached `3/3`. The
+  symptoms persisted; that does not prove an attack.
 - **RECOVERED:** conditions returned to normal and the episode closed normally.
 - **INTERRUPTED:** monitoring stopped before a reliable closure was observed.
 
@@ -890,7 +906,8 @@ identity (MCC, MNC, TAC) of the neighbours it reports. That depends on the phone
 firmware — not on the technology: the same LTE network can come with full neighbour identities on
 one phone and with only frequency, PCI and signal on another. Most phones report neighbours the
 second way, so on most phones H4 and H5 stay `N/A` almost all the time. That is a limit of what the
-phone exposes, not a sign of anything about the network, and the other rules are unaffected.
+phone exposes, not a sign of anything about the network, and the other rules are unaffected. Some
+modems report no neighbours at all; from 3.1.8 H1 is `N/A` there (section 5).
 
 **Femtocells (CSG).** When the serving cell declares a closed subscriber group, it is a femtocell:
 isolated, strong, a few metres away and on its own TAC by design. The indicator is broadcast by the
@@ -1045,7 +1062,13 @@ counts as one episode however many samples Android reports, and a stable one-way
 as a reconfiguration, not instability. Operator reconfiguration and modem reporting remain possible
 explanations. H15 keeps its own evidence after it fires: besides clean rows, it reads every row that
 carries its own reason, also when other rules failed in the same row (a clone that also dominates in
-power), since it only reads PCI, channel and time.
+power), since it only reads PCI, channel and time. From 3.1.8 two modem artifacts no longer count
+as alternation (#51): a PCI that is a secondary carrier of the same reading on the same channel
+(carrier aggregation on one frequency: a clone cannot aggregate carriers with the operator's
+network), stored as `H15(agregacion)`; and a PCI that the modem also gives, on the same channel
+within 48 h, to another sector of the same eNodeB, stored as `H15(emparejamiento_modem)`. H15
+abstains only when that is what removes the alternation; two other PCIs still alternating fail as
+before.
 
 **Mobility sanity (H16).** See section 5.
 
@@ -1243,7 +1266,11 @@ ObservationId, ChurnCells15m, ChurnChanges15m, ChurnMotion
   local history, H1, H2, H5, H6 and H7 (`csg`); H11 with a GPS fix older than 60 s or of unknown
   age (`fix_viejo`) or, from 3.1.0, without a known accuracy of 100 m or better (`fix_impreciso`);
   from 3.1.0, H6 on GSM, whose Timing Advance step is too coarse (`ta_gsm`), with a modem that returns
-  0 without measuring TA (`ta_stub`), or while that is not yet known (`ta_sin_verificar`); and,
+  0 without measuring TA (`ta_stub`), or while that is not yet known (`ta_sin_verificar`); from
+  3.1.8, H1 with a modem that never reports neighbours (`sin_vecinas_modem`) or while that is not
+  yet known (`vecinas_sin_verificar`), and H15 with same-frequency carrier aggregation
+  (`agregacion`) or a PCI the modem gives to another sector of the same eNodeB
+  (`emparejamiento_modem`); and,
   from 3.1.0, H12 (`retirada`, retired; a bare `H12` is a 3.0 row where it abstained) and H17
   (`sombra`, shadow mode). For example `H1(csg);H3(roaming);H9;H11(fix_viejo);H12(retirada);H17(sombra)`.
 - `GpsAccuracyM` is the accuracy of the row's fix in metres; filter large values before analysing

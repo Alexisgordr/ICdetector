@@ -9,7 +9,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/Platform-Android%2012%2B-green.svg)
 ![Root Required](https://img.shields.io/badge/Root-Not%20Required-brightgreen.svg)
-[![Release](https://img.shields.io/badge/release-v3.1.7-brightgreen.svg)](https://github.com/Alexisgordr/ICdetector/releases/latest)
+[![Release](https://img.shields.io/badge/release-v3.1.8-brightgreen.svg)](https://github.com/Alexisgordr/ICdetector/releases/latest)
 [![Featured in Awesome Telco](https://img.shields.io/badge/Featured%20in-Awesome%20Telco-6f42c1.svg)](https://github.com/ravens/awesome-telco#imsi-catcher-detection)
 
 [<img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="80">](https://f-droid.org/packages/com.alexisgordr.icdetector/)
@@ -52,9 +52,12 @@
 > [!IMPORTANT]
 > **Project status**
 >
-> - **Stable — 3.1.7.** Published on [GitHub Releases](https://github.com/Alexisgordr/ICdetector/releases)
+> - **Stable — 3.1.8.** Published on [GitHub Releases](https://github.com/Alexisgordr/ICdetector/releases)
 >   and [F-Droid](https://f-droid.org/packages/com.alexisgordr.icdetector/).
->   Fixes the background crash with the phone's location turned off on some devices (3.1.6, 3.1.7), after a
+>   Fixes false alarms caused by some modems (#51): carrier aggregation on one frequency (H15), a
+>   modem that never reports neighbours (H1) and the multi-signal episodes they opened together. It is
+>   a dataset cut for H1, H15 and those episodes ([Status.md](Status.md#dataset-cuts-in-318)).
+>   Before it: the background crash with the phone's location turned off on some devices (3.1.6, 3.1.7), after a
 >   text size setting for easier reading (3.1.3) with screens that adapt to it (3.1.4, 3.1.5);
 >   it installs over any 3.1.x and keeps its data.
 > - **3.1.0** is a design update together with a security update that fixes bugs. Coming from 3.0.0,
@@ -177,15 +180,15 @@ imposed by Android.
    identical to the signed APK on GitHub (reproducible build), so both are the same app with the same
    signature and you can switch between them without reinstalling. A new version can take a few days
    to reach F-Droid.
-2. **Or download** 3.1.7 from [GitHub Releases](https://github.com/Alexisgordr/ICdetector/releases).
+2. **Or download** 3.1.8 from [GitHub Releases](https://github.com/Alexisgordr/ICdetector/releases).
    **Coming from 3.0.0 or earlier, 3.1 needs a full reinstall:** export what you want to keep,
-   uninstall the app, then install 3.1.7 (see the note above). Every release is the same app
+   uninstall the app, then install 3.1.8 (see the note above). Every release is the same app
    (`com.alexisgordr.icdetector`), so later versions install over an earlier one and keep its data
-   (3.1.7 over any earlier 3.1.x, for example).
+   (3.1.8 over any earlier 3.1.x, for example).
 3. **Build it yourself** instead, if you prefer:
 
    ```bash
-   git clone -b v3.1.7 https://github.com/Alexisgordr/ICdetector.git
+   git clone -b v3.1.8 https://github.com/Alexisgordr/ICdetector.git
    cd ICdetector
    ./gradlew assembleDebug    # APK in app/build/outputs/apk/debug/
    ```
@@ -219,7 +222,9 @@ in 3.1.0 and H17 (cell churn) runs in shadow mode.
 #### Isolated Cell Detection (H1)
 Detects serving cells operating without coherent neighbouring infrastructure. Useful against amateur
 rogue BTS deployments or isolated SDR setups, but it can also occur in rural areas. The isolation must
-be confirmed over three fresh deliveries; until then H1 shows *pending confirmation*.
+be confirmed over three fresh deliveries; until then H1 shows *pending confirmation*. From 3.1.8 it
+is evaluated only once the app has seen that the modem reports neighbours at all: some modems never
+do, and there H1 is `N/A` (`sin_vecinas_modem`).
 
 #### Signal Dominance Analysis (H2)
 Detects abnormal power jumps and dominance deltas between the serving cell and its neighbours,
@@ -291,7 +296,9 @@ evaluated from the exact NR-ARFCN frequency.
 Looks for **repeated alternation** between PCI values within the same carrier. A PCI run counts as
 one episode however many samples Android reports: `48,48,200,200,48` is one alternate episode,
 `48,200,48,200` is two. A stable one-way change such as `48 → 200` is handled as a reconfiguration,
-not instability.
+not instability. From 3.1.8 a PCI that is a secondary carrier of the same reading on the same
+channel (carrier aggregation), or that the modem also gives to another sector of the same base
+station, does not count (`N/A`: `agregacion`, `emparejamiento_modem`).
 
 #### Mobility Sanity (H16)
 Compares a real handover with device movement, GPS quality, where the phone is relative to the zones
@@ -348,7 +355,7 @@ are logged but do not raise alarms, which reduces false-positive fatigue.
 |---|---|
 | `1/3` | Initial observation — an incident record and forensic capture may begin. |
 | `2/3` | The condition persists, but it is not yet a confirmed threat. |
-| `3/3` | Confirmed: a *Network anomaly confirmed* notification is posted once per episode. |
+| `3/3` | Persistent: a *Repeated warning (3/3): network anomaly* notification is posted once per episode. The symptoms persisted; that does not prove an attack. |
 
 Two high-value failures in the same observation (any two of H11, H13, H15, H16) confirm in two
 phases instead of three. They are not always independent: H11 and H16 share the GPS fix (see
@@ -367,7 +374,7 @@ diagnostics.
 | State | Meaning |
 |---|---|
 | `OBSERVING` | Started but not confirmed. |
-| `CONFIRMED` | Reached `3/3`. |
+| `CONFIRMED` | Reached `3/3`; shown as *PERSISTENT*. |
 | `RECOVERED` | Subsequent observations returned to normal. |
 | `INTERRUPTED` | Monitoring stopped before the lifecycle completed. |
 

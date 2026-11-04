@@ -1,0 +1,8 @@
+3.1.8 — includes 3.1.2 to 3.1.7 (F-Droid shows only the latest). Installs over any 3.1.x.
+
+- 3.1.8: fewer false alarms from modems (#51): H15 ignores carrier aggregation, H1 waits to know if the modem reports neighbours; the alert reads "Repeated warning (3/3)". Dataset cut: H1, H15.
+- 3.1.7: crash with location off fixed (#49).
+- 3.1.6: a null cell list no longer crashes.
+- 3.1.4, 3.1.5: screens fit large text.
+- 3.1.3: Settings → Text size (#50).
+- 3.1.2: route counts on Topology.

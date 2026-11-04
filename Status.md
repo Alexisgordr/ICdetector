@@ -8,9 +8,9 @@ The current state of the project in one page. What changed in each release is in
 
 | | Version | Version code | DB schema | Where |
 |---|---|---|---|---|
-| **Stable release** | 3.1.7 | 47 | 26 | GitHub Releases and F-Droid ([docs/3.1.0-progress.md](docs/3.1.0-progress.md)) |
-| **Previous stable release** | 3.1.6 | 46 | 26 | GitHub Releases and F-Droid; 3.1.7 installs over it |
-| **Field campaign** | 3.1.x | 40–47 | 26 | Day 1 = a full reinstall of 3.1.x, with a fresh database ([IMPORTANT.md](IMPORTANT.md)) |
+| **Stable release** | 3.1.8 | 48 | 26 | GitHub Releases and F-Droid ([docs/3.1.8-progress.md](docs/3.1.8-progress.md)) |
+| **Previous stable release** | 3.1.7 | 47 | 26 | GitHub Releases and F-Droid; 3.1.8 installs over it |
+| **Field campaign** | 3.1.x | 40–48 | 26 | Day 1 = a full reinstall of 3.1.x, with a fresh database ([IMPORTANT.md](IMPORTANT.md)) |
 | **Previous campaign stage** | 3.0.0 | 39 | 25 | Closed by 3.1.0 |
 | **Last v2.10.x release** | v2.10.10 | 38 | 19 | GitHub Releases |
 | **Earlier campaign stage** | v2.10.5 | 33 | 19 | Baseline of the v2.10.x stage, closed |
@@ -23,6 +23,11 @@ The current state of the project in one page. What changed in each release is in
   its store listing comes from `fastlane/` at that commit.
 - **3.0 needs a clean install** from v2.10.x (export, uninstall, install), and so does **3.1.0** from
   3.0.0 (below).
+- **Version code 48** is 3.1.8: false alarms caused by a modem (#51, Galaxy S22). H15 no longer
+  counts carrier aggregation on one frequency or a PCI the modem gives to another sector of the same
+  eNodeB; H1 is evaluated only once the modem is known to report neighbours; multi-signal episodes
+  need a strong rule other than H15 and a confidence of at least 5 %. **Dataset cut** for H1, H15
+  and multi-signal episodes ([below](#dataset-cuts-in-318)). No schema or export changes.
 - **Version code 47** is 3.1.7: the real fix for #49. With the location off the service re-registered
   the telephony callbacks every ~30 s until Android's per-process listener limit, and the next
   registration crashed the app in the background. No engine, schema or export changes; no dataset
@@ -125,12 +130,33 @@ cut can be applied per row; the commit is the one that introduces each change.
 | H6 on GSM, score, anomaly confidence | H6 is `N/A` on GSM (`H6(ta_gsm)`): index 0 means closer than 554 m, not 0 m, so a strong GSM cell at index 0 no longer fails (#47e). LTE and NR rows do not change | 07359c1 |
 | Anomaly confidence only | H1's likelihood ratio is no longer damped by neighbour density (#45), only by reputation: with H1 failing it was always halved. Score and alarms unchanged | 9945ef8 |
 
+## Dataset cuts in 3.1.8
+
+3.1.8 (version code 48) changes the rules below, from commit `6fee17b` (2026-11-04). Rows record
+`AppVersion` (`3.1.8+<commit>`), so the cut can be applied per row. Reported in #51 (Samsung
+Galaxy S22, Android 16, 226-10, 5G NSA); details in [docs/3.1.8-progress.md](docs/3.1.8-progress.md).
+
+| Area | What changed | Commit |
+|---|---|---|
+| H15, score, anomaly confidence | A PCI that is a secondary carrier of the same reading on the same channel (carrier aggregation on one frequency) is not counted as alternation: `H15(agregacion)` | 6fee17b |
+| H15, score, anomaly confidence | A PCI that the modem also gives, on the same channel within 48 h, to another sector of the same eNodeB is not counted: `H15(emparejamiento_modem)` | 6fee17b |
+| H1, score, anomaly confidence | H1 is evaluated only when the modem reports neighbours (window of 200 deliveries per technology). `N/A` with a modem that never does (`H1(sin_vecinas_modem)`) and while that is not yet known (`H1(vecinas_sin_verificar)`), also on a fresh install until the first neighbours arrive | 6fee17b |
+| Multi-signal episodes, score, alarms | An episode needs a strong rule other than H15 (H1 and H4 are weak) and an observation with an anomaly confidence of at least 5 % to start or renew | 6fee17b |
+| Display only | Notification *Repeated warning (3/3): network anomaly*, main screen *PERSISTENT ANOMALY (3/3)*, incident state *PERSISTENT* (`CONFIRMED` in the data) | 6fee17b |
+
 ## Known limitations and open items
 
 - **H9 (ciphering)** is reserved and always `N/A`: Android does not expose the modem's ciphering
   state to regular apps. **H12 (latency)** is retired from 3.1.0 and always `N/A`.
 - **H3 near borders** can fail when your operator's foreign partner is configured as non-roaming and
   no neighbour reports its MCC; see the [MANUAL](MANUAL.md#8-main-heuristic-families).
+- **Multi-signal episodes from 3.1.8** need an observation with an anomaly confidence of at least
+  5 % to start. No single rule reaches it (H3 alone gives 4.3 %), so sub-threshold failures of single
+  rules in separate observations no longer open an episode; the value is to be calibrated with
+  campaign data (January).
+- **H1 from 3.1.8** abstains in a truly rural area with no neighbours on three base stations in a
+  row (the same picture as a modem that never reports them), and on a fresh install until the first
+  neighbours arrive.
 - **H6 on 5G NR** stays `N/A`: Android's NR Timing Advance has no defensible distance conversion yet.
 - **H16 in Smart and Adaptive location modes** is mostly `N/A`: it needs a recent fix at both ends of
   a handover.
@@ -170,17 +196,18 @@ Run by CI on pull requests to `main`, on `main` and on release tags:
   is tested with SQLite in the JVM (`SchemaV26MigrationTest`).
 - `tools/check_export.py` regression tests, SQL affinity and query-plan checks, `when` exhaustiveness.
 
-## Publishing 3.1.7
+## Publishing 3.1.8
 
-1. Push `main` (a fast-forward from the `ICdetection-v3.1.7` branch), let CI pass, create the GitHub
-   release `v3.1.7` and attach the signed APK (`ICdetection-v3.1.7.apk`). It installs over any 3.1.x; coming from 3.0.0 a full reinstall is
+1. Push `main` (a fast-forward from the `ICdetection-v3.1.8` branch), let CI pass, create the GitHub
+   release `v3.1.8` and attach the signed APK (`ICdetection-v3.1.8.apk`). It installs over any 3.1.x; coming from 3.0.0 a full reinstall is
    still required. F-Droid picks the tag up by itself.
-2. The store notes for 3.1.7 are in `fastlane/metadata/android/*/changelogs/47.txt`. They list each
-   version from 3.1.2 to 3.1.7, because F-Droid only shows the notes of the newest one.
+2. The store notes for 3.1.8 are in `fastlane/metadata/android/*/changelogs/48.txt`. They list each
+   version from 3.1.2 to 3.1.8, because F-Droid only shows the notes of the newest one.
 
 3.1.0 (tag `v3.1.0`, commit c8f06a5), 3.1.1 (`v3.1.1`, 8ec6f29), 3.1.2 (`v3.1.2`, 0e8f8fa) and 3.1.3
-(`v3.1.3`, 71dc571), 3.1.4 (`v3.1.4`, ec03766), 3.1.5 (`v3.1.5`, 68a1a5a) and 3.1.6 (`v3.1.6`,
-2c4a180) were published the same way, with their store notes in `40.txt` to `46.txt`.
+(`v3.1.3`, 71dc571), 3.1.4 (`v3.1.4`, ec03766), 3.1.5 (`v3.1.5`, 68a1a5a), 3.1.6 (`v3.1.6`,
+2c4a180) and 3.1.7 (`v3.1.7`, 84247bf) were published the same way, with their store notes in
+`40.txt` to `47.txt`.
 3. Close the issues resolved in 3.1.0 ([docs/3.1.0-progress.md](docs/3.1.0-progress.md) lists them
    with their commits); #44 stays open.
 4. Restart field collection on 3.1.0 and test it on more devices.

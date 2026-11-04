@@ -37,7 +37,8 @@ class LegacyAndWifiDocsTest {
     @Test fun `the manual never promises a separate tone for a confirmed alarm`() {
         val manual = doc("MANUAL.md")
         assertFalse(manual.contains("plays the alert tone"))
-        val phase3 = manual.substringAfter("**`3/3` — confirmed incident.**").substringBefore("\n\n")
+        // 3.1.8 — La fase 3/3 se llama «persistent incident» (aviso repetido), no «confirmed».
+        val phase3 = manual.substringAfter("**`3/3` — persistent incident.**").substringBefore("\n\n")
         assertTrue(phase3.contains("which sounds as that channel allows (there is no separate tone)"))
     }
 }

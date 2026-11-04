@@ -1,7 +1,7 @@
 # ICdetection cheat sheet: the rules on one page
 
 A quick reference to what each rule watches, how many points it takes and when it abstains.
-Values match the 3.1.0 code. For the full explanation, see [MANUAL.md](MANUAL.md).
+Values match the 3.1.8 code. For the full explanation, see [MANUAL.md](MANUAL.md).
 
 ## The idea in three sentences
 
@@ -16,7 +16,8 @@ another one keeps watching.
 2. **A cycle is suspicious below 70.** That takes at least 31 points, and almost no rule takes
    that many on its own: it usually needs **at least two rules** failing together. The exception is
    H11 at its most severe (up to −65).
-3. **It has to repeat for 3 consecutive cycles** before an alarm is confirmed. A single spike is
+3. **It has to repeat for 3 consecutive cycles** before the alarm (*Repeated warning (3/3)*). It
+   means the symptoms persisted, not that an attack is proven. A single spike is
    not enough. The streak restarts after a loss of service or a gap of more than 2 minutes.
 4. **A rule that cannot evaluate says `N/A` and names the reason**, for example `H11(fix_viejo)`.
    `N/A` does not mean "all clear": it means "I could not check". The reasons are stored in
@@ -33,6 +34,10 @@ another one keeps watching.
    (H1 is not damped by density from 3.1.0: it only fails with no neighbours, so density always
    halved it.)
    No other rule is ever damped.
+7. **Multi-signal episodes.** Sub-threshold failures of two rule families on the same cell within
+   90 s can mark it suspicious (score 69). From 3.1.8 one of the rules must be a strong one other
+   than H15 (H1 and H4 are weak), and the observation that opens the episode needs a threat
+   probability of at least 5 %.
 
 > **In one sentence:** two different symptoms at the same time, for three cycles in a row.
 
@@ -42,7 +47,7 @@ another one keeps watching.
 
 | Rule | What it watches | Points | When it abstains (`N/A`) |
 |---|---|---|---|
-| **H1** Isolated cell | No neighbours at all and serving signal ≥ −80 dBm, confirmed over 3 deliveries | −15 | Wi-Fi on, CSG cell, or still confirming |
+| **H1** Isolated cell | No neighbours at all and serving signal ≥ −80 dBm, confirmed over 3 deliveries | −15 | Wi-Fi on, CSG cell, still confirming, a modem that never reports neighbours (`sin_vecinas_modem`), or while that is not yet known (`vecinas_sin_verificar`) |
 | **H2** Power jump | Serving ≥ −75 dBm and more than 35 dB above the strongest neighbour of the same technology | −20 | No same-technology neighbour, Wi-Fi on, or CSG cell |
 | **H6** Timing Advance | TA puts the tower 100 m away or closer, with signal ≥ −60 dBm | −15 | No TA or unknown TA unit (never on NR), CSG cell, GSM (`ta_gsm`), a modem that returns 0 without measuring (`ta_stub`), or while it is not yet known whether the modem measures TA (`ta_sin_verificar`) |
 | **H13** Signal baseline | The cell is much stronger than its own history at this spot: ≥ 18 dB and ≥ 3σ above the mean (and above its P99 with ≥ 20 samples), with signal ≥ −95 dBm | −12 / −18 / −25 | Wi-Fi on, cell not yet trusted (5 clean observations on 2 days), or fewer than 5 samples within 500 m |
@@ -55,7 +60,7 @@ another one keeps watching.
 | **H3** MCC vs SIM | The serving network claims a different country from the SIM, with no roaming and no neighbour sharing that country | −30 | Roaming, border (a neighbour shares the MCC), no SIM, or no service state |
 | **H4** MNC count | More than 4 different operators (MNC) around | −15 | No MNC on the serving cell or the neighbours (LTE/NR neighbours do not report it, so in practice it works on 2G/3G) |
 | **H5** TAC deviation | The serving TAC matches none of the same-operator, same-technology neighbours | −20 | No such neighbours with a TAC (common on LTE/NR, where neighbours only expose PCI, EARFCN and power), or CSG cell |
-| **H15** RF identity | The same Cell ID keeps alternating between two PCIs on the same carrier, recently and repeatedly | −30 | Fewer than 4 observations of the cell |
+| **H15** RF identity | The same Cell ID keeps alternating between two PCIs on the same carrier, recently and repeatedly | −30 | Fewer than 4 observations of the cell, the other PCI is a same-frequency secondary carrier of the same reading (`agregacion`), or the modem gives that PCI to another sector of the same base station (`emparejamiento_modem`) |
 
 ### 3. Push down: the catcher wants a weaker network
 

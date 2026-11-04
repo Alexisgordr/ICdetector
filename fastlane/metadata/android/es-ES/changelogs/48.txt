@@ -1,0 +1,8 @@
+3.1.8 — incluye de la 3.1.2 a la 3.1.7 (F-Droid solo muestra la última). Se instala sobre cualquier 3.1.x.
+
+- 3.1.8: menos falsas alarmas por el módem (#51): H15 ignora la agregación de portadoras, H1 espera a saber si el módem da vecinas; el aviso dice «Aviso repetido (3/3)». Corte: H1, H15.
+- 3.1.7: cierre sin ubicación arreglado (#49).
+- 3.1.6: lista nula sin cierre.
+- 3.1.4, 3.1.5: letra grande.
+- 3.1.3: Tamaño del texto (#50).
+- 3.1.2: rutas en Topología.

@@ -4,6 +4,61 @@ Every notable change to ICdetection, newest first. Releases inside the field-col
 fix bugs; a fix that changes how a rule is evaluated is marked as a **dataset cut** for that rule.
 Version numbers follow the app's `versionName`; the Android `versionCode` is given where it matters.
 
+## 3.1.8
+
+Version code 48, database schema 26 (unchanged). False alarms caused by a modem (#51, Samsung
+Galaxy S22, Android 16, Orange Romania 226-10, 5G NSA). It installs over any 3.1.x and keeps its
+data. The database schema and the export formats are unchanged.
+
+**Dataset cut: H1, H15, multi-signal episodes.** Rows from 3.1.8 on (`AppVersion`) are not
+comparable with earlier rows for H1, H15, the score and the anomaly confidence where those rules
+were involved, or for alarms raised by multi-signal episodes. No reinstall is needed; the campaign
+continues ([Status.md](Status.md#dataset-cuts-in-318)).
+
+### Fixed
+
+- **H15 took two modem artifacts for a cell alternating identities.** On the reporter's phone H15
+  failed in 97 of 100 samples of cell 12447750, with PCI 87 and 259 on the same EARFCN 2950. The
+  terminal showed *Serving LTE 2950/259* with the secondary carrier `LTE:2950:87`: both PCIs were the
+  same connection (carrier aggregation on one frequency). The modem also gave PCI 87 to two Cell IDs
+  of the same eNodeB 48624 (12447750, sector 6, and 12447746, sector 2). Now H15 does not count:
+  - a PCI that is a secondary carrier of the same reading on the same channel (a clone cannot
+    aggregate carriers with the operator's network): `H15(agregacion)`;
+  - a PCI that the modem also gives, on the same channel within 48 h, to another sector of the same
+    eNodeB (read from the history, `CellRfStability.pciSharedWithSiblings`): `H15(emparejamiento_modem)`.
+
+  H15 abstains only when that removes the alternation; two other PCIs alternating on one carrier
+  still fail. The adversarial *clone with an alternating PCI on the same carrier* scenario still
+  alarms.
+- **H1 failed on every strong cell with a modem that never reports neighbours.** A new window of the
+  last 200 deliveries per technology (`NeighbourReportingSanity`, the same pattern as the Timing
+  Advance check of 3.1.0) decides whether the modem reports neighbours: yes with more than 5 % of
+  deliveries bringing neighbours; no with none across three or more sites (eNodeB on LTE). Only with
+  *yes* is H1 evaluated as before; with *no* it is `N/A` (`H1(sin_vecinas_modem)`), and while it is
+  not yet known as well (`H1(vecinas_sin_verificar)`). The verdict can change both ways, is kept
+  across restarts (not in backups) and leaves one terminal line when it changes.
+- **Multi-signal episodes opened by weak rules.** H1 + H15 opened an episode that forced the score
+  to 69 and reached 3/3, although H15 alone scored 70 with a Bayesian confidence of 2.9 %. Each rule
+  now has an episode strength (`HeuristicCatalog.episodeStrength`): H1 and H4 are weak, the rest
+  strong. An episode starts or renews only with a strong rule other than H15 among the failures, and
+  only if the observation that starts or renews it has an anomaly confidence of at least 5 %
+  (`ThreatEpisodeTracker.EPISODE_MIN_CONFIDENCE`, to be calibrated in January). No single rule
+  reaches 5 % on its own, so that observation has to fail rules of two scorer groups.
+
+### Changed
+
+- The alarm is worded as what it is, a persisting symptom: the notification reads *Repeated warning
+  (3/3): network anomaly*, the main screen *PERSISTENT ANOMALY (3/3)* and the incident state
+  *PERSISTENT* (still `CONFIRMED` in the database and the exports).
+
+### Scenario bench
+
+All benign scenarios still give 0 alarms, now 14 with the reporter's case (same-frequency
+aggregation with a modem without neighbours: score 100, it was 55 with an alarm). The five
+adversarial scenarios are still detected; they run with a modem that reports neighbours. The
+*isolated foreign PLMN* scenario depends on H1: with a modem without neighbours (or before the
+verdict) it stays at 70 with H3 alone and does not alarm.
+
 ## 3.1.7
 
 Version code 47, database schema 26 (unchanged). The real fix for #49. It installs over any 3.1.x

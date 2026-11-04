@@ -4,7 +4,7 @@
 >
 > | | |
 > |---|---|
-> | **Campaign build** | 3.1.x from GitHub Releases or F-Droid: 3.1.0 (version code 40) up to 3.1.7 (47); each installs over the previous one and changes no rule |
+> | **Campaign build** | 3.1.x from GitHub Releases or F-Droid: 3.1.0 (version code 40) up to 3.1.8 (48); each installs over the previous one. Up to 3.1.7 none changes a rule; 3.1.8 is a dataset cut for H1, H15 and multi-signal episodes ([below](#dataset-cuts-during-the-campaign)) |
 > | **Day 1** | A full reinstall of 3.1.x, with a fresh database |
 > | **Database schema** | 26 |
 > | **Duration** | Approximately three months |
@@ -69,6 +69,14 @@ stub detection and the anomaly confidence; [Status.md](Status.md#dataset-cuts-in
 With that many cuts, a cut per rule would leave little comparable data, so the campaign restarts on
 3.1.0 with a full reinstall instead.
 
+**3.1.8: H1, H15 and multi-signal episodes.** False positives caused by a modem, reported on a
+Galaxy S22 (#51): H15 took carrier aggregation on one frequency and a PCI the modem gives to two
+sectors of the same base station for a cell alternating identities; H1 failed on every strong cell
+because that modem never reports neighbours; and the two together opened multi-signal episodes that
+reached `3/3`. 3.1.8 corrects the three; no reinstall is needed. Rows from 3.1.8 on (`AppVersion`)
+are not comparable with earlier rows for H1, H15, the score and anomaly confidence where those rules
+were involved, or episode alarms ([Status.md](Status.md#dataset-cuts-in-318)).
+
 Every later fix that changes how a rule is evaluated will be listed in [CHANGELOG.md](CHANGELOG.md)
 and [Status.md](Status.md) as a cut for that rule. Each row records the app version and build commit
 that observed it (`AppVersion`), so cuts can be applied per row.
@@ -85,7 +93,7 @@ would mix data recorded with both methods in one database.
 > 1. Export anything you want to keep: the history CSV and forensic cases (*History*), and, if you
 >    like, a backup (*Settings → Backup*) as an archive of the 3.0.0 data.
 > 2. Uninstall ICdetection.
-> 3. Install the latest 3.1.x (3.1.7) from GitHub Releases or F-Droid.
+> 3. Install the latest 3.1.x (3.1.8) from GitHub Releases or F-Droid.
 > 4. On the first start, choose **Start from scratch**. Restoring a 3.0.0 backup would bring the old
 >    dataset back.
 
