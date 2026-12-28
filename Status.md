@@ -1,6 +1,7 @@
 # ICdetection — Project status
 
-The current state of the project in one page. What changed in each release is in
+The current state of the project in one page: versions, what each release changed in the data,
+known limitations and how a release is published. What changed in each release, in detail, is in
 [CHANGELOG.md](CHANGELOG.md); the per-release status log up to 3.0.0-beta4 is archived in
 [docs/history/status-history.md](docs/history/status-history.md).
 
@@ -25,14 +26,23 @@ The current state of the project in one page. What changed in each release is in
 - **3.0 needs a clean install** from v2.10.x (export, uninstall, install), and so does **3.1.0** from
   3.0.0 (below).
 - **Version code 49** is 3.2.0: every open issue that could be fixed without new field data, plus
-  the findings of a full code review. One bogus GPS fix can no longer raise an alarm (#54); the
-  first reading after a cell change is not judged until it settles (#51, schema 27); the score
-  counts one penalty per evidence group and no group alarms alone (#44); H3 fails on test networks
-  (#59); motion comes from displacement (#52); Stable-Site ignores sibling sectors (#55); *Stop*,
-  exports and *Location off* behave as they say (#62, #63, #64); forensic exports in English (#58);
-  quiet 2G/3G notice during calls (#61). **Dataset cut** for the score and most rules
-  ([below](#dataset-cuts-in-320)). Still open: H17 calibration (#53) and adaptive thresholds (#57),
-  which need field data from this version.
+  the findings of a full code review ([docs/3.2.0-progress.md](docs/3.2.0-progress.md)). It installs
+  over any 3.1.x and migrates the history in place (schema 27).
+
+  | Issue | What 3.2.0 does |
+  |---|---|
+  | #54 | One bogus GPS fix can no longer raise an alarm |
+  | #51 | The first reading after a cell change is not judged until it settles |
+  | #44 | The score counts one penalty per evidence group; no group alarms alone |
+  | #59 | H3 fails on test and unallocated network codes |
+  | #52, #55 | Motion from displacement; Stable-Site ignores sibling sectors and accepts a late precise fix |
+  | #62, #63, #64, #60, #48 | *Stop*, exports, *Location is off*, the MCC/MNC field and the "observed" label behave as they say |
+  | #58, #61 | Forensic export also in English; quiet 2G/3G notice during voice calls |
+  | #56 | Environment bench: 12 everyday environments that must never alarm |
+
+  **Dataset cut** for the score and most rules ([below](#dataset-cuts-in-320)). Still open: H17
+  calibration (#53) and adaptive thresholds (#57), which need field data collected with this
+  version, and the structure refactors of #47.
 - **Version code 48** is 3.1.8: false alarms caused by a modem (#51, Galaxy S22). H15 no longer
   counts carrier aggregation on one frequency or a PCI the modem gives to another sector of the same
   eNodeB; H1 is evaluated only once the modem is known to report neighbours; multi-signal episodes
@@ -181,6 +191,8 @@ areas below. Details in [docs/3.2.0-progress.md](docs/3.2.0-progress.md).
 | Stable-Site (shadow): trigger | No trigger for a sibling sector (same operator, tracking area and eNodeB) of a cell established at the site, if the candidate has clean history on 3 earlier days: reason `SIBLING_SECTOR_KNOWN_AT_SITE` (#55) | 0ecac33 |
 | Stable-Site: silent notice | An episode opened without a fix of 50 m or better can be notified if, within 5 minutes and with the episode still open, a precise fix inside the error circle of the starting fix confirms the mature site (#55). Enforcement stays disabled | 0ecac33 |
 | Local trust | The cached evidence is refreshed when the PCI or the channel of the reading changes, not only the identity: the reconfiguration candidate is the one of the reading being judged | 0ecac33 |
+| H13 (RSRQ/SINR fingerprint) | The 200 rows of the fingerprint are taken inside the zone, like the power history; before, the newest 200 of the cell were taken first, so a cell with many rows at one place was not evaluated anywhere else. The carrier filter of the power history is also applied before that limit | fc4cc77 |
+| H13, H14, H15 on modems that repeat a timestamp | The settle gate treats a reading with different data as a new reading whatever its timestamp, and a wait ends after 30 s even if the timestamp never changes | fc4cc77 |
 | Stored coordinates | The back-fill of a row without position takes the newest row of the cell that is not later than the fix: one row stamped in the future no longer blocks its cell | 0ecac33 |
 | Retention | With more than 25 % of the history due, the oldest 5 % is deleted per maintenance run instead of skipping for ever; the other age-based tables wait for the normal prune. `site_cell_events` is kept 1 day (was 14) | 0ecac33 |
 | `SecurityScore`, `isSuspicious`, alarms, incidents | One decision model (#44): inside each evidence group (RF dominance H1 H2 H6 H7 H13 H14; mobility H10 H11 H15 H16; weak identity H4 H5) only the largest penalty is subtracted; H3 adds on its own. Before, every failed rule was subtracted. Scores of readings with two failed rules of one group are higher than in 3.1.8 and are not comparable. The anomaly confidence does not change (it already used these groups) | a7dcc21 |
@@ -193,10 +205,22 @@ areas below. Details in [docs/3.2.0-progress.md](docs/3.2.0-progress.md).
   state to regular apps. **H12 (latency)** is retired from 3.1.0 and always `N/A`.
 - **H3 near borders** can fail when your operator's foreign partner is configured as non-roaming and
   no neighbour reports its MCC; see the [MANUAL](MANUAL.md#8-main-heuristic-families).
+- **A transmitter that is only strong (from 3.2.0).** A cell much stronger than everything around
+  it, with a coherent identity and nothing else wrong, scores 75 and does not alarm: RF dominance is
+  one kind of evidence, and an alarm needs two. It is shown in amber with its reasons. From an app
+  without root this picture cannot be told from a festival antenna or from standing under a macro
+  cell; two scenarios of the adversarial bench left it for this reason.
+- **The first reading after a cell change (from 3.2.0)** is not judged by H13, H14 and H15 unless
+  its channel and PCI are already known for the cell: those rules answer one reading later (about
+  3 s with the screen on).
+- **GPS jumps (from 3.2.0).** After a real trip with the GPS off, the coordinates arrive with the
+  second fix. A GPS that stays on a wrong solution for several fixes in a row is still accepted.
+- **H17 motion (from 3.2.0)** is `UNKNOWN` more often indoors, where most fixes are worse than
+  100 m.
 - **Multi-signal episodes from 3.1.8** need an observation with an anomaly confidence of at least
   5 % to start. No single rule reaches it (H3 alone gives 4.3 %), so sub-threshold failures of single
   rules in separate observations no longer open an episode; the value is to be calibrated with
-  campaign data (January).
+  field data.
 - **H1 from 3.1.8** abstains in a truly rural area with no neighbours on three base stations in a
   row (the same picture as a modem that never reports them), and on a fresh install until the first
   neighbours arrive.
@@ -210,7 +234,8 @@ areas below. Details in [docs/3.2.0-progress.md](docs/3.2.0-progress.md).
   are uncalibrated, a transmitter present while it learns becomes normal and slow multi-day drift is
   only slowed. Widening its role needs the evidence listed in the
   [MANUAL](MANUAL.md#local-profile-shadow-mode-experimental).
-- **H3 or H15 alone** leave the score at 70, on the alarm boundary; whether that is right will be
+- **No rule alone alarms.** H3, H11 and H15 at their maximum leave the score at 70, on the alarm
+  boundary, and from 3.2.0 the same holds for every group of rules; whether that is right will be
   reviewed with field data.
 - **Femtocells (CSG)** are exempt from H1, H2, H5, H6 and H7 only after 10 rows on 2 days of local
   history, so a legitimate femtocell can alarm on its first day. After that its rows are clean, and
@@ -238,26 +263,30 @@ Run by CI on pull requests to `main`, on `main` and on release tags:
   later step up to 25; backups from schemas 23 and 24 restored on 25), including the 3.1.0 checks:
   WAL backups, a database from a newer version and the monitoring-stopped notice. The 25 → 26 step
   is tested with SQLite in the JVM (`SchemaV26MigrationTest`).
+- The 25 → 26 and 26 → 27 steps, and the one-off repair of earlier rows that comes with 27, are
+  tested with SQLite in the JVM (`SchemaV26MigrationTest`, `SchemaV27MigrationTest`); the repair was
+  also run on a copy of a real 3.1.8 database.
+- The scenario benches: everyday environments that must never alarm (`EnvironmentScenarioTest`,
+  through the service's own decision chain) and the benign and adversarial scenarios of
+  `ScenarioTest`. Both are synthetic.
 - `tools/check_export.py` regression tests, SQL affinity and query-plan checks, `when` exhaustiveness.
 
 ## Publishing 3.2.0
 
-Nothing of 3.2.0 was compiled with the Android toolchain while it was written: the engine and
-everything without Android dependencies was compiled and tested with a standalone Kotlin compiler
-(1,503 JVM tests), but the service, the activity, the screens, `CellDbHelper` and the exporters were
-only reviewed by hand. Before tagging:
+State on 2026-12-28: the release build, the JVM unit tests and lint pass on the author's machine,
+and the signed build was installed over 3.1.8 with its real history. The instrumented tests have not
+run yet; they run in CI when the branch is pushed.
 
-1. Build locally (`./gradlew assembleDebug testDebugUnitTest lintDebug`) and fix what the compiler
-   and the 22 test files that need Android report.
-2. Install the debug build over a copy of real 3.1.8 data and check the upgrade to schema 27 (the
-   terminal shows nothing on success; `Reparación del esquema 27 omitida` in logcat means a repair
-   was skipped). Then the manual checks listed at the end of each phase in
-   [docs/3.2.0-progress.md](docs/3.2.0-progress.md).
-3. Push the branch, let CI run the instrumented tests, then merge to `main`, tag `v3.2.0`, create
-   the GitHub release and attach the signed APK (`ICdetection-v3.2.0.apk`; signing stays local).
-   Store notes: `fastlane/metadata/android/*/changelogs/49.txt`.
-4. Close #44, #48, #51, #52, #54, #55, #56, #58, #59, #60, #61, #62, #63 and #64; update #47 (items
-   left: the structure refactors) and leave #53 and #57 open.
+1. Push the `3.2.0` branch **without a tag** and let CI run the instrumented tests.
+2. **Do not tag a beta.** F-Droid follows this repository with `UpdateCheckMode: Tags` and no tag
+   filter: any tag whose build has a version code above the published one is picked up and built
+   for everyone, and a pre-release mark on GitHub does not change that. A beta is handed to its
+   testers as a signed APK, with its SHA-256, outside the tags.
+3. For the release: merge to `main`, tag `v3.2.0`, create the GitHub release and attach the signed
+   APK as `ICdetection-v3.2.0.apk` (the name F-Droid expects; signing stays on the author's
+   machine). The store notes are in `fastlane/metadata/android/*/changelogs/49.txt`.
+4. Close #44, #48, #51, #52, #54, #55, #56, #58, #59, #60, #61, #62, #63 and #64; update #47 (what is
+   left are the structure refactors) and leave #53 and #57 open.
 
 ## Publishing 3.1.8
 
