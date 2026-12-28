@@ -50,35 +50,26 @@
 ---
 
 > [!IMPORTANT]
-> **Project status**
+> **Project status — 3.2.0 is the current release**
 >
-> - **Stable — 3.2.0.** Published on [GitHub Releases](https://github.com/Alexisgordr/ICdetector/releases)
->   and [F-Droid](https://f-droid.org/packages/com.alexisgordr.icdetector/). It installs over any
->   3.1.x and keeps its data (database schema 27). What it changes:
->   - **Fewer false alarms.** One bogus GPS fix can no longer raise an alarm (#54), and the first
->     reading after a cell change, which some modems deliver with the previous cell's radio data, is
->     not judged until it is confirmed (#51).
->   - **One decision model (#44).** Rules that describe the same fact count once in the score, and
->     an alarm needs two different kinds of evidence.
->   - **The app does what it says.** *Stop* stops (#62), exports are never empty (#63), and
->     *Location off* is shown as such instead of *no signal* (#64).
->   - Forensic cases are also exported in English (#58), the 2G/3G notice is quiet during voice
->     calls without VoLTE (#61), and a test network such as 001-01 fails H3 (#59).
+> Published on [GitHub Releases](https://github.com/Alexisgordr/ICdetector/releases) and
+> [F-Droid](https://f-droid.org/packages/com.alexisgordr.icdetector/). It installs over any 3.1.x and
+> keeps its data (database schema 27).
 >
->   It is a **dataset cut**: rows from 3.2.0 on (`AppVersion`) start a new stage of the field data
->   ([Status.md](Status.md#dataset-cuts-in-320)).
-> - **Previous — 3.1.8.** Fixed false alarms caused by some modems (#51): carrier aggregation on one frequency (H15), a
->   modem that never reports neighbours (H1) and the multi-signal episodes they opened together. It is
->   a dataset cut for H1, H15 and those episodes ([Status.md](Status.md#dataset-cuts-in-318)).
->   Before it: the background crash with the phone's location turned off on some devices (3.1.6, 3.1.7), after a
->   text size setting for easier reading (3.1.3) with screens that adapt to it (3.1.4, 3.1.5);
->   it installs over any 3.1.x and keeps its data.
-> - **3.1.0** is a design update together with a security update that fixes bugs. Coming from 3.0.0,
->   **it needs a full reinstall** (see below). The field-collection campaign restarts on it from a
->   fresh install ([IMPORTANT.md](IMPORTANT.md)).
-> - **Previous release — 3.0.0.** Still on GitHub Releases; 3.1.x replaces it.
+> | What changed | In short |
+> |---|---|
+> | **Fewer false alarms** | One bogus GPS fix can no longer raise an alarm (#54). The first reading after a cell change, which some modems deliver with the previous cell's radio data, is not judged until it is confirmed (#51). |
+> | **One decision model** | Rules that describe the same fact count once in the score, and an alarm needs two different kinds of evidence (#44). |
+> | **The app does what it says** | *Stop* stops (#62), an export is never an empty file (#63), and *Location is off* is shown as such instead of *no signal* (#64). |
+> | **Also** | Forensic cases are exported in English too (#58), the 2G/3G notice is quiet during voice calls without VoLTE (#61), and a test network such as 001-01 fails H3 (#59). |
 >
-> Details: [Status.md](Status.md) · [CHANGELOG.md](CHANGELOG.md)
+> 3.2.0 is a **dataset cut**: rows from 3.2.0 on (`AppVersion`) start a new stage of the field data
+> ([Status.md](Status.md#dataset-cuts-in-320), [IMPORTANT.md](IMPORTANT.md)).
+>
+> **Earlier releases.** 3.1.8 fixed false alarms caused by some modems (#51). 3.1.0 removed every
+> Internet connection and **needs a full reinstall when coming from 3.0.0 or earlier** (see the note
+> below). The full history is in [CHANGELOG.md](CHANGELOG.md); the state of the project is in
+> [Status.md](Status.md).
 
 > [!NOTE]
 > **3.1.0: a design update, a security update — and, I am sorry, a full reinstall.**
@@ -174,15 +165,17 @@ imposed by Android.
 ## 🌟 Highlights
 
 - **No root, no baseband access** — everything comes from public Android telephony APIs.
-- **Conservative by design** — anomalies must persist across consecutive observations before they
-  are confirmed, and a coverage gap starts confirmation again.
-- **Honest diagnostics** — unavailable data is reported as `N/A`, never assumed to be safe.
+- **Conservative by design** — an alarm needs two different kinds of evidence, persisting across
+  consecutive observations; a coverage gap starts confirmation again.
+- **Honest diagnostics** — unavailable data is reported as `N/A` with its reason, never assumed to
+  be safe; when there are no cells, the app says why (airplane mode, location off, no signal).
 - **Self-describing data** — every history row records the exact UTC instant, which rules could not
   be evaluated, its GPS accuracy and the app version that observed it.
 - **Local-first privacy** — no cloud, no analytics, no ads, no hidden telemetry.
 - **Forensic exports** — CSV, ZIP cases and GraphML with SHA-256 checksums and privacy notes.
 - **Self-validating data** — `tools/check_export.py` checks the invariants the design guarantees.
-- **Tested** — unit tests, lint, release build and on-emulator storage/migration tests run in CI.
+- **Tested** — more than 1,500 unit tests, a bench of everyday radio environments that must never
+  alarm, lint, the release build and on-emulator storage/migration tests run in CI.
 
 ---
 
@@ -207,11 +200,16 @@ imposed by Android.
    ```
 
    A build signed with your own key cannot update the published APK, so uninstall first.
-3. **Grant location permission.** Android only shares cell identities with apps that have location
-   access, and GPS enables the geographic checks.
-4. **Exclude the app from battery optimisation** for long sessions:
+4. **Grant location permission and keep the phone's location on.** Android only shares cell
+   identities with apps that have location access, and GPS enables the geographic checks. With the
+   phone's location turned off Android delivers no cells at all: the app says *Location is off* and
+   records nothing until it is back on.
+5. **Exclude the app from battery optimisation** for long sessions:
    **Settings → Apps → ICdetection → Battery → Battery optimization → Don't optimize**.
-5. **Optional: resume after a reboot.** With *Settings → Resume monitoring after a reboot* (off by
+6. **Stopping and resuming.** *Stop*, in the app or in the notification, stops collection at once,
+   and it stays stopped until you press *Resume*. After an app update a notification offers to
+   resume.
+7. **Optional: resume after a reboot.** With *Settings → Resume monitoring after a reboot* (off by
    default) and monitoring on at shutdown, a notification after the restart says *The phone restarted
    — tap to resume monitoring*; tapping it resumes monitoring from the app. This is the only use of the
    `RECEIVE_BOOT_COMPLETED` permission; nothing starts in the background. If Android ever refuses to
@@ -228,6 +226,28 @@ signal transitions, topology changes, mobility events and changes in local radio
 Seventeen rules (H1–H17) are evaluated on every cycle; each one passes, fails or reports `N/A` with a
 reason. Thirteen of them count as evidence: H8 is a data-quality flag, H9 is reserved, H12 was retired
 in 3.1.0 and H17 (cell churn) runs in shadow mode.
+
+**How the score is built (from 3.2.0).** Every cycle starts at 100 and is suspicious below 70. Rules
+that describe the same physical fact form a group, and only the largest penalty of each group is
+subtracted:
+
+| Evidence group | Rules | Most it can subtract |
+|---|---|---|
+| RF dominance | H1, H2, H6, H7, H13, H14 | 25 |
+| Mobility | H10, H11, H15, H16 | 30 |
+| Weak identity | H4, H5 | 20 |
+| Independent | H3 | 30 |
+
+No rule and no group can cross the threshold alone, so **an alarm always needs two different kinds
+of evidence**, and it must then persist (see [Temporal confidence](#-temporal-confidence)). A strong
+cell whose neighbours look dead fails H2 and H7 for one reason: it scores 75, is shown in amber with
+both reasons and does not alarm on its own, because from an app that picture cannot be told from a
+festival antenna. Until 3.1.8 each failed rule was subtracted separately.
+
+**The first reading after a cell change (from 3.2.0).** Some modems deliver it with the new Cell ID
+but the PCI, channel and power of the cell just left. H13, H14 and H15 wait for a second reading
+that repeats them, unless that channel and PCI are already known for the cell; the wait is shown as
+`N/A` with its reason and never lasts more than three readings or 30 seconds.
 
 <details open>
 <summary><strong>Analysis layers</strong></summary>
@@ -247,7 +267,9 @@ potentially indicating forced camping. Softened in sparse or rural contexts.
 Compares the serving cell's Mobile Country Code with the SIM's. It fails only for a foreign network
 on its own: a different MCC, no roaming declared by Android and no neighbour sharing that MCC.
 Roaming, a foreign network with coherent neighbours (a border) and a missing SIM or service state
-are `N/A`, with the reason stored in the row.
+are `N/A`, with the reason stored in the row. From 3.2.0 a country code that no SIM can roam onto
+(001, the test network code and the default of home-made base stations; 999; unallocated codes)
+fails whatever the roaming flag and the neighbours say.
 
 #### Multi-MNC Density Analysis (H4)
 Flags unusually high operator-code diversity. Weak evidence: MVNOs, roaming, transport hubs and
@@ -288,7 +310,9 @@ Cell ID or technology) within 10 s while the phone is not moving fast. Without a
 Validates Cell IDs against a local GPS history built from the device's own clean observations, spread
 across days, revealing the same Cell ID appearing from physically inconsistent locations. It uses
 only a GPS fix of 60 s or less with a known accuracy of 100 m or better, and does not rely on public
-tower databases.
+tower databases. From 3.2.0 a fix that jumps more than 2 km from the previous one is not used until
+a second fix confirms it, and H11 subtracts at most 30 points, so a position alone cannot raise an
+alarm.
 
 #### Latency Correlation (H12, retired in 3.1.0)
 Compared network latency with the cell's own reference, which needed requests to third-party servers.
@@ -296,8 +320,8 @@ Retired with the latency probe in 3.1.0; it keeps its number and is always `N/A`
 
 #### Signal Baseline Anomaly (H13)
 Learns each cell's typical signal level at a given location and flags readings anomalously
-**stronger** than that baseline. Weaker readings are not suspicious: obstruction and distance cause
-them.
+**stronger** than that baseline, on the same channel. Weaker readings are not suspicious: obstruction
+and distance cause them.
 
 #### Band Downgrade Analysis (H14)
 Detects suspicious shifts from high-frequency capacity bands to sub-GHz bands when the previous
@@ -322,7 +346,7 @@ cannot trigger an alert by itself.
 
 #### Cell Churn (H17, shadow mode)
 Counts the distinct serving cells and serving changes over the last 15 minutes, with the phone's
-motion from a recent GPS fix. Stored in every row (`ChurnCells15m`, `ChurnChanges15m`, `ChurnMotion`)
+motion (from 3.2.0, how far it moved in those 15 minutes, not the speed of one GPS fix). Stored in every row (`ChurnCells15m`, `ChurnChanges15m`, `ChurnMotion`)
 but not evaluated: always `N/A`, no points, until its thresholds are set from campaign data.
 
 </details>
@@ -370,8 +394,9 @@ are logged but do not raise alarms, which reduces false-positive fatigue.
 | `2/3` | The condition persists, but it is not yet a confirmed threat. |
 | `3/3` | Persistent: a *Repeated warning (3/3): network anomaly* notification is posted once per episode. The symptoms persisted; that does not prove an attack. |
 
-Two high-value failures in the same observation (any two of H11, H13, H15, H16) confirm in two
-phases instead of three. They are not always independent: H11 and H16 share the GPS fix (see
+A suspicion that rests only on the position (H11, H16) advances only with a new GPS fix: the same fix
+read three times is one observation, not three. Two high-value failures in the same observation (any
+two of H11, H13, H15, H16) confirm in two phases instead of three. They are not always independent: H11 and H16 share the GPS fix (see
 *Shared evidence* in the [manual](MANUAL.md)). A repeated delivery of the same modem sample never counts as a new phase.
 Confirmation **starts again** after a signal loss or a gap of more than 2 minutes without readings,
 and the terminal records which one happened.
@@ -465,6 +490,10 @@ cannot become a known cell of the site.
   analysis. It says it does not confirm an attack and opens the episode. At most one per episode;
   never for episodes that started before maturity or before this version, or that come from a
   restored backup. Score, rules, temporal confirmation and alarms are unchanged.
+- **From 3.2.0:** another sector of a base station already established at the place is not a new
+  cell there; an episode that starts without a precise fix can still be notified when one arrives
+  within 5 minutes at the same place; and the phone counts as moving only when two fixes in a row
+  say so.
 - **Historical limits:** *recorded in shadow* is a cumulative mark of the episode; its reason and
   movement are those of its last saved evaluation; routes are aggregates, not a timeline.
 
@@ -543,6 +572,13 @@ transaction, safely even while monitoring is running.
 Android's Internet permission; the only connections it could make — the optional OpenCellID lookup,
 the latency probe and the Orbot (Tor/SOCKS) proxy that could carry them — were removed in 3.1.0.
 
+**Phone permission.** It is used to read the network and the visible cells. From 3.2.0 it is also
+used to know **whether a voice call is in progress**, only to label the 2G/3G notice: the app never
+reads a phone number, the call log or anything about who is calling.
+
+**Opening a map.** The map button of a stored position asks first, and offers an app installed on
+the phone before a website.
+
 ---
 
 ## 🧾 Forensic logging & exports
@@ -559,10 +595,18 @@ ICD-YYYY-MM-DD-NNNN.zip
 ├── timeline.csv
 ├── cells.csv
 ├── heuristics.csv
+├── trust_site.csv
 ├── capabilities.json
 ├── terminal.log
+├── terminal_en.log
 └── SHA256SUMS.txt
 ```
+
+The app writes its reasons, explanations and terminal lines in Spanish, and that original is what
+the case keeps as evidence. From 3.2.0 an English version travels next to it, never instead of it:
+`terminal_en.log` and the columns `name_en`, `explanation_en`, `reason_en` and
+`data_quality_reason_en`, added at the end of their tables. Rule codes such as
+`H1(sin_vecinas_modem)` are data and are the same in every language.
 
 `SHA256SUMS.txt` reveals later modification of an exported member. It is not a digital signature and
 does not by itself establish legal chain of custody.
@@ -630,6 +674,7 @@ the brand:
 | Google Pixel | Google Tensor (Samsung modem) | ✅ Works well. Main development device |
 | POCO F6 Pro | Qualcomm Snapdragon | ✅ Reported to work well, no false alarms |
 | Honor (model not recorded) | — | ✅ Reported to work well. Neighbour cells reported honestly as `N/A` |
+| Samsung Galaxy S22 | — | ⚠️ Works, with two modem behaviours reported in [#51](https://github.com/Alexisgordr/ICdetector/issues/51): it never reports neighbours (H1 is `N/A` from 3.1.8) and it delivers the first reading after a cell change with the previous cell's radio data (handled from 3.2.0; not yet re-tested on that phone) |
 | Xiaomi Redmi Note 10 5G | MediaTek Dimensity | ⚠️ Not reliable. The modem fills every neighbour cell with placeholder values (TAC `65535`, Cell ID `268435455`) ([#11](https://github.com/Alexisgordr/ICdetector/issues/11)) |
 
 Phones with Qualcomm or Google Tensor modems have behaved well, and at least one MediaTek phone has
@@ -670,7 +715,9 @@ measured.
 
 ICdetection cannot block 2G or 3G. It only reports their use (*Settings → 2G/3G network alerts*) and
 offers to open Android's Airplane mode settings; turning Airplane mode on is always the user's own
-action. Some devices offer an **Allow 2G** setting (often under *Network & internet → SIMs*); turning it
+action. A phone or network without VoLTE falls back to 2G/3G on every voice call: from 3.2.0 that
+notice is quiet and says so, and the full one follows only if the phone is still on 2G/3G a minute
+after the call. Some devices offer an **Allow 2G** setting (often under *Network & internet → SIMs*); turning it
 off avoids 2G but **not 3G**, and its presence and location depend on the manufacturer, Android
 version and operator, so there is no universal route.
 
@@ -717,9 +764,9 @@ the main goal of the field campaign.
 
 | More useful against | Less reliable against |
 |---|---|
-| Amateur rogue BTS deployments | Sophisticated LTE/5G interception platforms |
+| Amateur rogue BTS deployments, including ones left on a test network code | Sophisticated LTE/5G interception platforms |
 | Poorly configured SDR towers | Carrier-grade rogue infrastructure |
-| Simple fake base stations | Systems that accurately emulate legitimate parameters |
+| Simple fake base stations | Systems that accurately emulate legitimate parameters, or that are only "the strongest cell around" with a coherent identity |
 | Aggressive downgrade attempts | Attacks that expose no anomaly through Android APIs |
 | Topology inconsistencies and unstable Cell ID / PCI | Interception inside operator infrastructure |
 
@@ -733,8 +780,9 @@ These limitations are inherent to Android userland restrictions.
 |---|---|
 | [MANUAL.md](MANUAL.md) | How to install and use the app: screens, rules, phases, exports and troubleshooting |
 | [CHANGELOG.md](CHANGELOG.md) | Every release in detail, including each dataset cut |
-| [Status.md](Status.md) | Current versions, the 3.0 roadmap, dataset cuts in 3.0 and 3.1.0, and open items |
-| [IMPORTANT.md](IMPORTANT.md) | The field-collection campaign on 3.1.0: Day 1, the full reinstall, dataset cuts and the earlier stages |
+| [CHEATSHEET.md](CHEATSHEET.md) | The 17 rules on one page: what each watches, its points and when it abstains |
+| [Status.md](Status.md) | Current versions, every dataset cut (3.0 to 3.2.0), known limitations and open items |
+| [IMPORTANT.md](IMPORTANT.md) | The field-collection campaign: the current stage on 3.2.0, dataset cuts and the earlier stages |
 | [docs/history/](docs/history/) | Archived per-release status notes, including the v2.1 field notes |
 
 ---
