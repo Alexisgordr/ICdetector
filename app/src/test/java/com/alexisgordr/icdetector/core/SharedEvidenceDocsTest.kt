@@ -38,7 +38,7 @@ class SharedEvidenceDocsTest {
     }
 
     @Test fun `H13 fingerprint only counts when the power check did not fail`() {
-        assertTrue(src("core/ThreatAnalyzer.kt").contains("if (!isWifiActive && hSignalBaseline) {\n            rfFingerprint?.let"))
+        assertTrue(src("core/ThreatAnalyzer.kt").contains("if (!isWifiActive && hSignalBaseline) {\n            h13Fingerprint?.let"))
         assertTrue(doc("MANUAL.md").contains("| H13 and the local profile |"))
     }
 

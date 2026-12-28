@@ -65,8 +65,15 @@ object LocalCellTrustEngine {
         val pci = RadioChannels.physicalIdOrNull(cell.radioTech, cell.pci)
         val arfcn = RadioChannels.channelOrNull(cell.radioTech, cell.arfcn)
         val contradictions = linkedSetOf<String>()
+        // 3.2.0 (#51) — With the reading not settled (RfSettleGate) its PCI and channel may be those
+        // of the previous cell: they are not compared with what was learned. Each such reading used
+        // to flip an established cell to CHANGED and open a forensic observation case. GEOMETRY and
+        // HANDOVER do not depend on the RF of the reading and are still checked.
+        val rfSettled = cell.heuristicReport.rfUnsettledCode == null
         if (eligible) {
-            if (cell.radioTech == RadioTech.LTE || cell.radioTech == RadioTech.NR) {
+            if (!rfSettled) {
+                // No RF comparison for this reading.
+            } else if (cell.radioTech == RadioTech.LTE || cell.radioTech == RadioTech.NR) {
                 val accepted = acceptedReconfiguration(pci, arfcn, evidence)
                 val carrierPcis = arfcn?.let(evidence.knownPcisByArfcn::get)
                 if (!accepted && arfcn != null && carrierPcis == null) contradictions += "ARFCN"

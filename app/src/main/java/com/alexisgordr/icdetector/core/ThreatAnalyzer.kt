@@ -168,6 +168,12 @@ object ThreatAnalyzer {
          */
         locationFixCorroborated: Boolean = true,
         /**
+         * 3.2.0 (#51) — Not null when the RF identity of [active] is not settled yet (first reading
+         * after a cell or RF change, see [RfSettleGate]): H13, H14 and H15 are not evaluated and H11
+         * ignores the PCI and channel of the reading. Null (settled) by default, for tests.
+         */
+        rfUnsettled: RfSettleGate.SettleCause? = null,
+        /**
          * 3.0 — Velocidad que decide H10: la del fix si es reciente ([PingPongRule.liveSpeed]).
          * Es un parámetro para que los escenarios de la JVM puedan recorrer H10 (Location es de
          * Android); el servicio no lo pasa y usa siempre este valor por defecto.
@@ -454,8 +460,11 @@ object ThreatAnalyzer {
         val h11Location = currentLocation.takeUnless { h11FixTooOld || h11FixImprecise || h11FixUncorroborated }
         eMobileCellId = h11Location != null && active.cellId != "N/A" &&
             preloadedHistory.any { it.lat != null && it.lon != null }
+        // 3.2.0 (#51) — Con la lectura sin asentar, el PCI y el canal pueden ser los de la celda
+        // anterior: H11 conserva su parte geográfica y no suma la discrepancia RF (+25).
+        val h11Active = if (rfUnsettled != null) active.copy(pci = null, arfcn = null) else active
         val (hMobileOk, hMobilePenalty, hMobileReason) = analyzeMobileCellId(
-            active, h11Location, preloadedHistory, neighbors
+            h11Active, h11Location, preloadedHistory, neighbors
         )
         if (!hMobileOk) {
             hMobileCellId = false
@@ -474,9 +483,13 @@ object ThreatAnalyzer {
         // (mismo sitio) y al historial del usuario, no a parámetros de red falseables.
         // Solo la dirección "más fuerte de lo normal" es sospechosa; más débil puede ser
         // simple obstrucción o distancia. Requiere historial (si no, no juzga nada).
-        eSignalBaseline = !isWifiActive && (signalBaseline != null ||
-            (rfFingerprint != null && active.rsrq != null && active.sinr != null))
-        signalBaseline?.let { base ->
+        // 3.2.0 (#51) — Lectura sin asentar: la potencia, el RSRQ y el SINR pueden ser los de la celda
+        // anterior. H13 no se evalúa (`H13(handover_sin_asentar)` / `H13(rf_sin_asentar)`).
+        val h13Baseline = signalBaseline.takeIf { rfUnsettled == null }
+        val h13Fingerprint = rfFingerprint.takeIf { rfUnsettled == null }
+        eSignalBaseline = !isWifiActive && (h13Baseline != null ||
+            (h13Fingerprint != null && active.rsrq != null && active.sinr != null))
+        h13Baseline?.let { base ->
             // Acotamos el stddev a un mínimo para no disparar con historiales muy planos,
             // y exigimos una desviación grande Y estadísticamente significativa.
             val effectiveStd = maxOf(base.stdDevDbm, 4.0)
@@ -510,7 +523,7 @@ object ThreatAnalyzer {
         // la vez. Solo penaliza si H13-RSRP no disparó ya (no doble-cuenta: comparten flag).
         // Nace dormido (columnas rsrq/sinr vacías tras la migración) hasta acumular semanas.
         if (!isWifiActive && hSignalBaseline) {
-            rfFingerprint?.let { fp ->
+            h13Fingerprint?.let { fp ->
                 val curRsrq = active.rsrq
                 val curSinr = active.sinr
                 if (curRsrq != null && curSinr != null) {
@@ -546,7 +559,8 @@ object ThreatAnalyzer {
         // (las bandas NR se solapan, así que no se usa un número de banda). Sin excepción de
         // "misma estación": el gNB ID tiene longitud variable y no se puede extraer del NCI.
         // Un cambio entre LTE y NR no se evalúa (N/A).
-        val bandDowngrade = BandDowngradeRule.evaluate(
+        // 3.2.0 (#51) — Sin asentar no se sabe la banda real de la celda nueva: H14 espera.
+        val bandDowngrade = if (rfUnsettled != null) BandDowngradeRule.Result(BandDowngradeRule.Outcome.NOT_EVALUATED) else BandDowngradeRule.evaluate(
             active = active,
             previousBand = previousBand,
             previousDbm = previousDbm,
@@ -573,7 +587,8 @@ object ThreatAnalyzer {
         // si DOS valores sólidos (>=2 apariciones en 30d, lo que descarta glitches puntuales)
         // SIGUEN apareciendo en la ventana reciente (48h): eso es la firma de un clon parpadeando
         // entre identidades AHORA, no de un cambio puntual ya asentado.
-        rfStability?.let { st ->
+        // 3.2.0 (#51) — Sin asentar, el PCI puede ser el de la celda anterior: H15 no se evalúa.
+        rfStability?.takeIf { rfUnsettled == null }?.let { st ->
             if (st.totalObservations >= 4) {
                 eRfStability = true
                 // SOLO PCI, y SOLO DENTRO DE LA MISMA PORTADORA (ARFCN).
@@ -713,6 +728,7 @@ object ThreatAnalyzer {
             mobileCellIdFixTooOld = h11FixTooOld,
             mobileCellIdFixImprecise = h11FixImprecise,
             mobileCellIdFixUncorroborated = h11FixUncorroborated,
+            rfUnsettledCode = rfUnsettled?.code,
             taDistanceGsmCoarse = taGsmCoarse,
             taDistanceStub = taStub,
             taDistanceUnverified = taUnverified,

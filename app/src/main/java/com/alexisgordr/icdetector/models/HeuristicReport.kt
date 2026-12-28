@@ -45,6 +45,12 @@ data class HeuristicReport(
     val mobileCellIdFixImprecise: Boolean = false,
     /** 3.2.0 (#54) — H11 se abstuvo: la posición se apoya en un solo fix, sin otro que la respalde. */
     val mobileCellIdFixUncorroborated: Boolean = false,
+    /**
+     * 3.2.0 (#51) — The RF identity of the reading is not settled (core/RfSettleGate): H13, H14 and
+     * H15 were not evaluated, the RF part of H11 was ignored, and the row is stored as unsettled.
+     * The value is the stored code (`handover_sin_asentar` or `rf_sin_asentar`); null when settled.
+     */
+    val rfUnsettledCode: String? = null,
     /** 3.1.0 (#47) — H6 se abstuvo: TA de GSM, cuyo paso de 554 m no permite afirmar menos de 100 m. */
     val taDistanceGsmCoarse: Boolean = false,
     /** 3.1.0 (#43) — H6 se abstuvo: el módem devuelve 0 sin rellenar el TA (STUB_ZERO). */
@@ -145,6 +151,7 @@ data class HeuristicReport(
         id == "H6" && taDistanceUnverified -> H6_TA_UNVERIFIED_CODE
         id == "H1" && isolatedCellNoNeighbours -> H1_NO_NEIGHBOURS_CODE
         id == "H1" && isolatedCellNeighboursUnverified -> H1_NEIGHBOURS_UNVERIFIED_CODE
+        id in RF_SETTLE_RULES && rfUnsettledCode != null -> rfUnsettledCode
         id == "H15" && rfStabilityAggregation -> H15_AGGREGATION_CODE
         id == "H15" && rfStabilityModemPairing -> H15_MODEM_PAIRING_CODE
         id == "H12" -> H12_RETIRED_CODE
@@ -164,6 +171,7 @@ data class HeuristicReport(
         id == "H6" && taDistanceUnverified -> H6_TA_UNVERIFIED_TEXT
         id == "H1" && isolatedCellNoNeighbours -> H1_NO_NEIGHBOURS_TEXT
         id == "H1" && isolatedCellNeighboursUnverified -> H1_NEIGHBOURS_UNVERIFIED_TEXT
+        id in RF_SETTLE_RULES && rfUnsettledCode != null -> rfUnsettledText(rfUnsettledCode)
         id == "H15" && rfStabilityAggregation -> H15_AGGREGATION_TEXT
         id == "H15" && rfStabilityModemPairing -> H15_MODEM_PAIRING_TEXT
         id == "H12" -> H12_RETIRED_TEXT
@@ -194,6 +202,16 @@ data class HeuristicReport(
         /** 3.1.0 (#46) — H11 con un fix sin precisión conocida o de más de 100 m (ver core/MobileCellIdFixAge). */
         const val H11_FIX_IMPRECISE_CODE = "fix_impreciso"
         const val H11_FIX_IMPRECISE_TEXT = "fix GPS sin precisión conocida o de más de 100 m"
+
+        /** 3.2.0 (#51) — Reglas que no se evalúan con una lectura sin asentar (ver core/RfSettleGate). */
+        val RF_SETTLE_RULES = setOf("H13", "H14", "H15")
+        const val RF_UNSETTLED_HANDOVER_CODE = "handover_sin_asentar"
+        const val RF_UNSETTLED_HANDOVER_TEXT = "primera lectura tras un cambio de celda: PCI, frecuencia y potencia sin confirmar por una segunda lectura"
+        const val RF_UNSETTLED_CHANGE_CODE = "rf_sin_asentar"
+        const val RF_UNSETTLED_CHANGE_TEXT = "el PCI o la frecuencia han cambiado en esta lectura y aún no se han repetido"
+
+        fun rfUnsettledText(code: String): String =
+            if (code == RF_UNSETTLED_HANDOVER_CODE) RF_UNSETTLED_HANDOVER_TEXT else RF_UNSETTLED_CHANGE_TEXT
 
         /** 3.2.0 (#54) — H11 con un único fix, sin otro anterior que lo respalde (ver core/MobileCellIdFixAge). */
         const val H11_FIX_UNCORROBORATED_CODE = "fix_sin_confirmar"

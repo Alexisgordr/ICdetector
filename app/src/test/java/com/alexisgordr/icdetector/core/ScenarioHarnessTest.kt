@@ -78,26 +78,30 @@ class ScenarioHarnessTest {
     }
 
     @Test fun `the band context is derived from the previous reading`() {
-        val r = harness.run(listOf(
-            Step(lte(cid = "79362070", dbm = -80, arfcn = 1301), live),            // B3
-            Step(lte(cid = "79496980", dbm = -70, arfcn = 6400, pci = 41), live),  // B20, another site, stronger
-            Step(lte(cid = "79496980", dbm = -70, arfcn = 6400, pci = 41), live)
-        ))
+        val low = Step(lte(cid = "79496980", dbm = -70, arfcn = 6400, pci = 41), live)  // B20, another site, stronger
+        val r = harness.run(listOf(Step(lte(cid = "79362070", dbm = -80, arfcn = 1301), live), low, low, low))
         assertEquals("nothing before the first reading", Band.NOT_EVALUATED, r.steps[0].bandDowngrade)
-        assertEquals(Band.FAILED, r.steps[1].bandDowngrade)
-        assertEquals(HeuristicStatus.FAILED, r.steps[1].analyzed.heuristicReport.bandDowngrade)
-        // The context is now the low band itself: H14 can fail only in the reading after the change.
-        assertEquals(Band.NOT_A_DOWNGRADE, r.steps[2].bandDowngrade)
-        assertEquals(HeuristicStatus.PASSED, r.steps[2].analyzed.heuristicReport.bandDowngrade)
+        // 3.2.0 (#51) — The first reading of the new cell is not settled: H14 waits, and the context
+        // stays the one of the cell just left.
+        assertEquals(RfSettleGate.SettleCause.HANDOVER, r.steps[1].rfUnsettled)
+        assertEquals(Band.NOT_EVALUATED, r.steps[1].bandDowngrade)
+        assertEquals(HeuristicStatus.NOT_EVALUATED, r.steps[1].analyzed.heuristicReport.bandDowngrade)
+        assertEquals("H14(handover_sin_asentar)", r.steps[1].analyzed.heuristicReport.notEvaluatedIds().split(";").first { it.startsWith("H14") })
+        assertEquals(Band.FAILED, r.steps[2].bandDowngrade)
+        assertEquals(HeuristicStatus.FAILED, r.steps[2].analyzed.heuristicReport.bandDowngrade)
+        // The context is now the low band itself: H14 fails only in the first settled reading.
+        assertEquals(Band.NOT_A_DOWNGRADE, r.steps[3].bandDowngrade)
+        assertEquals(HeuristicStatus.PASSED, r.steps[3].analyzed.heuristicReport.bandDowngrade)
     }
 
     @Test fun `the step outcome is the one the analyzer reported`() {
+        // Each cell twice: the first reading of a new cell waits (#51), the second is judged.
         val steps = listOf(
             Step(lte(cid = "79362070", dbm = -80, arfcn = 1301), live),
             Step(lte(cid = "79362069", dbm = -70, arfcn = 6400), live),            // same eNodeB
             Step(lte(cid = "79362070", dbm = -80, arfcn = 2850), live),
             Step(lte(cid = "79496980", dbm = -86, arfcn = 6400, pci = 41), live)   // weaker: fallback
-        )
+        ).flatMap { listOf(it, it) }
         harness.run(steps).steps.forEach { s ->
             val expected = when {
                 s.bandDowngrade.failed -> HeuristicStatus.FAILED
@@ -106,14 +110,17 @@ class ScenarioHarnessTest {
             }
             assertEquals("reading ${s.index}", expected, s.analyzed.heuristicReport.bandDowngrade)
         }
-        assertEquals(listOf(Band.NOT_EVALUATED, Band.SAME_SITE, Band.NOT_A_DOWNGRADE, Band.COVERAGE_FALLBACK), harness.run(steps).steps.map { it.bandDowngrade })
+        assertEquals(
+            listOf(Band.NOT_EVALUATED, Band.NOT_A_DOWNGRADE, Band.NOT_EVALUATED, Band.SAME_SITE,
+                Band.NOT_EVALUATED, Band.NOT_A_DOWNGRADE, Band.NOT_EVALUATED, Band.COVERAGE_FALLBACK),
+            harness.run(steps).steps.map { it.bandDowngrade })
     }
 
     @Test fun `a coverage gap drops the band context and restarts the confirmation`() {
         val high = Step(lte(cid = "79362070", dbm = -80, arfcn = 1301), live)
         val low = Step(lte(cid = "79496980", dbm = -70, arfcn = 6400, pci = 41), live)
-        assertEquals(Band.FAILED, harness.run(listOf(high, low)).steps[1].bandDowngrade)
-        assertEquals(Band.NOT_EVALUATED, harness.run(listOf(high, low.copy(afterCoverageGap = true))).steps[1].bandDowngrade)
+        assertEquals(Band.FAILED, harness.run(listOf(high, low, low)).steps[2].bandDowngrade)
+        assertEquals(Band.NOT_EVALUATED, harness.run(listOf(high, low.copy(afterCoverageGap = true), low)).steps[2].bandDowngrade)
 
         // Two suspicious readings, a gap, two more: never three in a row.
         val suspicious = Step(lte(dbm = -60), dead)
@@ -142,18 +149,20 @@ class ScenarioHarnessTest {
      * The adversarial FORCED_DOWNGRADE of ScenarioTest, with real LTE cells and a derived context.
      * There, the cells have no radio technology (H14 is N/A) and the previous band is typed in for
      * all five readings; the alarm has always come from H2 + H7. Here H14 does fail, but only in the
-     * reading after the handover.
+     * first settled reading after the handover.
      */
     @Test fun `forced downgrade with LTE cells - H14 fails once, the alarm comes from H2 and H7`() {
         val r = harness.run(
             listOf(Step(lte(cid = "79362070", dbm = -85, arfcn = 1301), live)) +
                 (1..5).map { Step(lte(cid = "79496980", dbm = -60, arfcn = 6400, pci = 41), dead) }
         )
-        assertEquals(listOf(1), r.steps.filter { it.bandDowngrade == Band.FAILED }.map { it.index })
-        assertEquals(setOf("H14", "H2", "H7"), r.steps[1].failedRules)
-        assertEquals(30, r.steps[1].analyzed.securityScore)
-        assertEquals(setOf("H2", "H7"), r.steps[2].failedRules)
-        assertEquals(55, r.steps[2].analyzed.securityScore)
+        // 3.2.0 (#51) — One reading later than before: the first reading of the new cell waits.
+        assertEquals(listOf(2), r.steps.filter { it.bandDowngrade == Band.FAILED }.map { it.index })
+        assertEquals("H2 and H7 do not wait: they do not read the PCI or the channel", setOf("H2", "H7"), r.steps[1].failedRules)
+        assertEquals(setOf("H14", "H2", "H7"), r.steps[2].failedRules)
+        assertEquals(30, r.steps[2].analyzed.securityScore)
+        assertEquals(setOf("H2", "H7"), r.steps[3].failedRules)
+        assertEquals(55, r.steps[3].analyzed.securityScore)
         assertTrue(r.alarms > 0)
     }
 }

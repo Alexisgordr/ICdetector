@@ -43,7 +43,7 @@ class MobileCellIdFixAgeTest {
         val analyzer = listOf(File("src/main/java"), File("app/src/main/java")).first { it.exists() }
             .resolve("com/alexisgordr/icdetector/core/ThreatAnalyzer.kt").readText()
         assertTrue(analyzer.contains("val h11FixTooOld = currentLocation != null && !MobileCellIdFixAge.usable(locationFixAgeMs)"))
-        assertTrue(analyzer.contains("active, h11Location, preloadedHistory, neighbors"))
+        assertTrue(analyzer.contains("h11Active, h11Location, preloadedHistory, neighbors"))
         assertTrue(analyzer.contains("mobileCellIdFixTooOld = h11FixTooOld"))
     }
 }

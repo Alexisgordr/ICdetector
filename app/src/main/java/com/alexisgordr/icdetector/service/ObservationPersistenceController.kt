@@ -2,6 +2,7 @@ package com.alexisgordr.icdetector.service
 
 import com.alexisgordr.icdetector.core.ObservationContext
 import com.alexisgordr.icdetector.core.ObservedFix
+import com.alexisgordr.icdetector.models.identityKey
 import com.alexisgordr.icdetector.models.CellData
 import com.alexisgordr.icdetector.models.ServiceStateSnapshot
 import com.alexisgordr.icdetector.models.toCompactString
@@ -59,6 +60,11 @@ internal class ObservationPersistenceController(
     private val onInsertError: (Throwable) -> Unit = {}
 ) {
     private var lastPeriodicWrite = 0L
+    /**
+     * 3.2.0 (#51) — Identidad de la celda cuya fila de cambio se guardó SIN asentar, a la espera de
+     * su primera lectura asentada ([recordSettledIfAwaited]); null si no se espera ninguna.
+     */
+    private var awaitingSettledRowFor: String? = null
 
     /** Lo que se escribe, con la generación del historial en la que se programó. */
     private class Pending(val row: ObservationRow, val generation: Long)
@@ -98,6 +104,26 @@ internal class ObservationPersistenceController(
     }
 
     fun recordHandover(cell: CellData, context: ObservationContext) {
+        record(cell, context)
+        lastPeriodicWrite = context.observedAtMs
+        awaitingSettledRowFor = cell.identityKey.takeIf { cell.heuristicReport.rfUnsettledCode != null && isRecordable(cell) }
+    }
+
+    /**
+     * 3.2.0 (#51) — La fila del cambio de celda se escribe con la PRIMERA lectura de la celda nueva,
+     * que en algunos módems trae el PCI, el canal y la potencia de la anterior; va marcada como sin
+     * asentar y ninguna regla aprende RF de ella. La siguiente fila llegaría 5 o 15 minutos después:
+     * para una celda por la que solo se pasa, nunca. Por eso la primera lectura ASENTADA de esa
+     * misma celda deja aquí su fila. Una por visita; otra celda cancela la espera.
+     */
+    fun recordSettledIfAwaited(cell: CellData, context: ObservationContext) {
+        val awaited = awaitingSettledRowFor ?: return
+        if (cell.identityKey != awaited) {
+            awaitingSettledRowFor = null
+            return
+        }
+        if (cell.heuristicReport.rfUnsettledCode != null) return
+        awaitingSettledRowFor = null
         record(cell, context)
         lastPeriodicWrite = context.observedAtMs
     }
@@ -193,6 +219,8 @@ internal fun CellDbHelper.logObservation(row: ObservationRow, appVersion: String
         appVersion = appVersion,
         locationMode = row.context.locationMode,
         observationId = row.context.observationId,
-        churn = cell.churn
+        churn = cell.churn,
+        // 3.2.0 (#51) — Lo que decidió RfSettleGate para esta lectura (esquema 27).
+        rfSettled = cell.heuristicReport.rfUnsettledCode == null
     )
 }

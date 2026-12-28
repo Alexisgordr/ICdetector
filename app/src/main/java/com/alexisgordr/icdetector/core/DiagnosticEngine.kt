@@ -95,11 +95,20 @@ object DiagnosticEngine {
             HeuristicDiagnostic(12, "Correlación latencia + RF", r.latencyCorrelation,
                 explanation(r.latencyCorrelation, H12_RETIRED_EXPLANATION)),
             HeuristicDiagnostic(13, "Baseline y huella RF", r.signalBaseline,
-                explanation(r.signalBaseline, if (i.wifiActive) WIFI_NA else "N/A: baseline en aprendizaje; se necesitan muestras históricas compatibles.")),
+                explanation(r.signalBaseline, when {
+                    i.wifiActive -> WIFI_NA
+                    r.rfUnsettledCode != null -> rfUnsettledExplanation(r.rfUnsettledCode)
+                    else -> "N/A: baseline en aprendizaje; se necesitan muestras históricas compatibles."
+                })),
             HeuristicDiagnostic(14, "Downgrade de banda", r.bandDowngrade,
-                explanation(r.bandDowngrade, if (!i.previousBandAvailable) "N/A: falta una banda anterior válida (LTE o 5G) de la misma tecnología para comparar." else "N/A: la tecnología o banda actual no permite la comparación.")),
+                explanation(r.bandDowngrade, when {
+                    r.rfUnsettledCode != null -> rfUnsettledExplanation(r.rfUnsettledCode)
+                    !i.previousBandAvailable -> "N/A: falta una banda anterior válida (LTE o 5G) de la misma tecnología para comparar."
+                    else -> "N/A: la tecnología o banda actual no permite la comparación."
+                })),
             HeuristicDiagnostic(15, "Estabilidad de identidad RF", r.rfStability,
                 explanation(r.rfStability, when {
+                    r.rfUnsettledCode != null -> rfUnsettledExplanation(r.rfUnsettledCode)
                     r.rfStabilityAggregation -> H15_AGGREGATION_EXPLANATION
                     r.rfStabilityModemPairing -> H15_MODEM_PAIRING_EXPLANATION
                     i.rfStabilityReadFailed -> "N/A: no se pudo leer el historial RF en este ciclo."
@@ -133,6 +142,14 @@ object DiagnosticEngine {
     /** 3.1.8 — H15 con agregación en la misma frecuencia y con el emparejamiento erróneo del módem. */
     const val H15_AGGREGATION_EXPLANATION = "N/A: el otro PCI es una portadora secundaria de esta misma lectura en la misma frecuencia (agregación de portadoras); son la misma conexión, no dos identidades."
     const val H15_MODEM_PAIRING_EXPLANATION = "N/A: el módem atribuye el mismo PCI y la misma frecuencia a otro sector de la misma estación base; es un emparejamiento erróneo, no una alternancia."
+    /** 3.2.0 (#51) — H13, H14 y H15 con una lectura sin asentar (ver RfSettleGate). */
+    const val RF_UNSETTLED_HANDOVER_EXPLANATION = "N/A: es la primera lectura tras un cambio de celda. Algunos módems entregan en ella el PCI, la frecuencia y la potencia de la celda anterior; se evalúa cuando una segunda lectura los confirma."
+    const val RF_UNSETTLED_CHANGE_EXPLANATION = "N/A: el PCI o la frecuencia han cambiado en esta lectura sin cambiar de celda; se evalúa cuando una segunda lectura los confirma."
+
+    fun rfUnsettledExplanation(code: String): String =
+        if (code == com.alexisgordr.icdetector.models.HeuristicReport.RF_UNSETTLED_HANDOVER_CODE) RF_UNSETTLED_HANDOVER_EXPLANATION
+        else RF_UNSETTLED_CHANGE_EXPLANATION
+
     /** 3.2.0 (#54) — H11 con un único fix GPS sin respaldo. */
     const val H11_FIX_UNCORROBORATED_EXPLANATION = "N/A: la posición se apoya en un solo fix GPS y todavía no hay otro que la respalde; un fix aislado puede estar a kilómetros. Se evalúa con el siguiente fix."
     const val H11_FIX_IMPRECISE_EXPLANATION = "N/A: el fix GPS no tiene precisión conocida o es peor que 100 m; la posición podría estar lejos de donde se vio la celda."

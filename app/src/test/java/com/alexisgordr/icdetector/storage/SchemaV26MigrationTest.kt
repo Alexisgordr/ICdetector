@@ -51,7 +51,7 @@ class SchemaV26MigrationTest {
         assertTrue(SchemaV26.STATEMENTS.all { it.startsWith("ALTER TABLE history ADD COLUMN") })
         val helper = listOf(File("src/main/java/com/alexisgordr/icdetector/storage/CellDbHelper.kt"),
             File("app/src/main/java/com/alexisgordr/icdetector/storage/CellDbHelper.kt")).first { it.exists() }.readText()
-        assertTrue(helper.contains("const val DATABASE_VERSION = SchemaV26.VERSION"))
+        assertTrue(helper.contains("const val DATABASE_VERSION = SchemaV27.VERSION"))
         assertTrue(helper.contains("if (oldVersion < 26) applySchemaV26(db)"))
         assertTrue(helper.substringAfter("private fun applySchemaV26(db: SQLiteDatabase) {").substringBefore("SchemaV26.STATEMENTS").contains("applySchemaV25(db)"))
         assertTrue(helper.substringAfter("override fun onCreate(db: SQLiteDatabase) {").substringBefore("override fun onUpgrade").contains("applySchemaV26(db)"))

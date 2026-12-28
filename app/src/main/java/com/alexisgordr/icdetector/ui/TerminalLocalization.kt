@@ -492,6 +492,14 @@ private val replacements = linkedMapOf(
     "Huella RF incoherente con el historial (RSRQ/SINR muy desviados)" to "RF fingerprint inconsistent with history (RSRQ/SINR far off)",
     "Downgrade de banda forzado" to "Forced band downgrade",
     "Identidad RF inestable: misma Cell ID alternando PCI en la misma portadora (posible clon)" to "Unstable RF identity: same Cell ID alternating PCI on the same carrier (possible clone)",
+    // 3.2.0 (#51) — Lecturas sin asentar tras un cambio de celda o de RF.
+    "Lectura sin asentar tras el cambio de celda: PCI, frecuencia y potencia en espera de una segunda lectura igual." to "Reading not settled after the cell change: PCI, channel and power waiting for a second equal reading.",
+    "Lectura sin asentar: el PCI o la frecuencia han cambiado y se espera una segunda lectura igual." to "Reading not settled: the PCI or the channel changed and a second equal reading is awaited.",
+    "Lecturas sin asentar: el PCI o la frecuencia no se repiten; las reglas vuelven a evaluarse con cada lectura." to "Readings not settling: the PCI or the channel do not repeat; the rules are evaluated on every reading again.",
+    "primera lectura tras un cambio de celda: PCI, frecuencia y potencia sin confirmar por una segunda lectura" to "first reading after a cell change: PCI, channel and power not confirmed by a second reading",
+    "el PCI o la frecuencia han cambiado en esta lectura y aún no se han repetido" to "the PCI or the channel changed in this reading and have not repeated yet",
+    "N/A: es la primera lectura tras un cambio de celda. Algunos módems entregan en ella el PCI, la frecuencia y la potencia de la celda anterior; se evalúa cuando una segunda lectura los confirma." to "N/A: this is the first reading after a cell change. Some modems deliver the previous cell's PCI, channel and power in it; it is evaluated when a second reading confirms them.",
+    "N/A: el PCI o la frecuencia han cambiado en esta lectura sin cambiar de celda; se evalúa cuando una segunda lectura los confirma." to "N/A: the PCI or the channel changed in this reading with no cell change; it is evaluated when a second reading confirms them.",
     // 3.2.0 (#54) — GPS: saltos en espera y H11 con un solo fix.
     "Fix GPS en espera: salto de " to "GPS fix on hold: jump of ",
     " km sin confirmar por un segundo fix." to " km not confirmed by a second fix.",

@@ -78,7 +78,7 @@ class CellDbHelper(
             }
 
         const val DATABASE_NAME = "icdetector_history.db"
-        const val DATABASE_VERSION = SchemaV26.VERSION
+        const val DATABASE_VERSION = SchemaV27.VERSION
         const val TABLE_HISTORY = "history"
         const val COLUMN_ID = "id"
         const val COLUMN_TIMESTAMP = "timestamp"
@@ -142,6 +142,10 @@ class CellDbHelper(
         const val COLUMN_CHURN_CELLS = SchemaV26.COLUMN_CHURN_CELLS
         const val COLUMN_CHURN_CHANGES = SchemaV26.COLUMN_CHURN_CHANGES
         const val COLUMN_CHURN_MOTION = SchemaV26.COLUMN_CHURN_MOTION
+        /** 3.2.0 (#51) — RF de la fila asentada (1), sin asentar (0) o fila anterior (NULL). Ver [SchemaV27]. */
+        const val COLUMN_RF_SETTLED = SchemaV27.COLUMN_RF_SETTLED
+        /** 3.2.0 (#51) — Filas de las que una regla puede aprender RF: ver [SchemaV27.SETTLED_SQL]. */
+        private const val SETTLED_ROWS = SchemaV27.SETTLED_SQL
         // v2.10.4 — Contexto de radio (schema 19). Solo recolección: ninguna consulta de
         // detección lee estas columnas. NULL en filas anteriores = "no se recogía", no "no había".
         const val COLUMN_CONN_STATUS = "conn_status"
@@ -349,6 +353,7 @@ class CellDbHelper(
         applySchemaV24(db)
         applySchemaV25(db)
         applySchemaV26(db)
+        applySchemaV27(db)
     }
 
     /**
@@ -464,6 +469,7 @@ class CellDbHelper(
         if (oldVersion < 24) applySchemaV24(db)
         if (oldVersion < 25) applySchemaV25(db)
         if (oldVersion < 26) applySchemaV26(db)
+        if (oldVersion < 27) applySchemaV27(db)
     }
 
     /**
@@ -549,6 +555,33 @@ class CellDbHelper(
                 db.execSQL(sql)
             } catch (e: android.database.sqlite.SQLiteException) {
                 if (e.message?.contains("duplicate column", ignoreCase = true) != true) throw e
+            }
+        }
+    }
+
+    /**
+     * 3.2.0 — Esquema 27 (ver [SchemaV27]): `rf_settled` en `history` (#51) y dos reparaciones de
+     * filas anteriores (lecturas mezcladas, #51; posiciones aisladas, #54). La columna, como en
+     * [applySchemaV26]: una que ya existe se acepta y cualquier otro fallo se propaga. Las
+     * reparaciones solo corren cuando la columna se acaba de añadir, y un fallo de una de ellas se
+     * anota y no impide abrir la base: son una mejora de filas viejas, no parte del esquema.
+     */
+    private fun applySchemaV27(db: SQLiteDatabase) {
+        applySchemaV26(db)
+        var columnAdded = false
+        SchemaV27.STATEMENTS.forEach { sql ->
+            try {
+                db.execSQL(sql)
+                columnAdded = true
+            } catch (e: android.database.sqlite.SQLiteException) {
+                if (e.message?.contains("duplicate column", ignoreCase = true) != true) throw e
+            }
+        }
+        if (columnAdded) SchemaV27.REPAIRS.forEach { repair ->
+            try {
+                db.execSQL(repair)
+            } catch (e: android.database.sqlite.SQLiteException) {
+                android.util.Log.w("CellDbHelper", "Reparación del esquema 27 omitida: ${e.javaClass.simpleName}")
             }
         }
     }
@@ -1692,7 +1725,9 @@ class CellDbHelper(
         /** 3.0 (L2) — Identidad de la observación, igual en todas sus filas (esquema 24). */
         observationId: String? = null,
         /** 3.1.0 — Churn de celdas de 15 min (H17, en sombra; esquema 26). Null = no calculado. */
-        churn: com.alexisgordr.icdetector.core.ChurnSnapshot? = null
+        churn: com.alexisgordr.icdetector.core.ChurnSnapshot? = null,
+        /** 3.2.0 (#51) — RF de la lectura asentada (RfSettleGate). Null = no se sabe (llamadas antiguas, tests). */
+        rfSettled: Boolean? = null
     ): Long {
         val db = this.writableDatabase
         val values = ContentValues().apply {
@@ -1749,6 +1784,7 @@ class CellDbHelper(
                 put(COLUMN_CHURN_CHANGES, churn.changes15m)
                 put(COLUMN_CHURN_MOTION, churn.motion.name)
             }
+            if (rfSettled != null) put(COLUMN_RF_SETTLED, if (rfSettled) 1 else 0)
         }
         return db.insert(TABLE_HISTORY, null, values)
     }
@@ -2298,9 +2334,12 @@ class CellDbHelper(
                 
                 // Solo añadir si está a más de 50m de la ubicación actual
                 if (results[0] > 50) {
-                    val pci = if (cursor.isNull(cursor.getColumnIndexOrThrow(COLUMN_PCI))) null
+                    // 3.2.0 (#51) — De una fila sin asentar vale la posición, no el PCI ni el canal:
+                    // H11 no puede sumar «RF distinta» por lo que era la celda anterior.
+                    val rfUsable = optInt(cursor, COLUMN_RF_SETTLED) != 0
+                    val pci = if (!rfUsable || cursor.isNull(cursor.getColumnIndexOrThrow(COLUMN_PCI))) null
                               else cursor.getInt(cursor.getColumnIndexOrThrow(COLUMN_PCI))
-                    val arfcn = if (cursor.isNull(cursor.getColumnIndexOrThrow(COLUMN_ARFCN))) null
+                    val arfcn = if (!rfUsable || cursor.isNull(cursor.getColumnIndexOrThrow(COLUMN_ARFCN))) null
                               else cursor.getInt(cursor.getColumnIndexOrThrow(COLUMN_ARFCN))
 
                     val record = (
@@ -2353,7 +2392,14 @@ class CellDbHelper(
         radio: RadioTech,
         nearLocation: Location,
         radiusMeters: Float = 500f,
-        minSamples: Int = 5
+        minSamples: Int = 5,
+        /**
+         * 3.2.0 (#51) — Canal de la lectura que se va a comparar. La potencia de una celda depende de
+         * la portadora (B20 llega 15–20 dB más fuerte que B7 en el mismo sitio): con muestras de
+         * todas, una lectura en otra portadora parecía «+20 dB sobre su historial». Con el canal
+         * conocido solo entran las muestras de ese canal; null, todas (como antes).
+         */
+        arfcn: Int? = null
     ): SignalBaseline? {
         val db = this.readableDatabase
         val thirtyDaysAgo = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000)
@@ -2361,7 +2407,7 @@ class CellDbHelper(
         if (!hasMatureTrustedBaseline(cellId, mnc, tac, mcc, radio, thirtyDaysAgo)) return null
 
         val query = """
-            SELECT $COLUMN_DBM, $COLUMN_LAT, $COLUMN_LON
+            SELECT $COLUMN_DBM, $COLUMN_LAT, $COLUMN_LON, $COLUMN_ARFCN
             FROM $TABLE_HISTORY
             WHERE $COLUMN_CID = ?
               AND $COLUMN_MNC = ?
@@ -2373,13 +2419,18 @@ class CellDbHelper(
               AND $COLUMN_SCORE >= ?
               AND ${StoredReasons.cleanSql(COLUMN_FAILED_H)}
               AND ${observedSince(strict = true)}
+              AND $SETTLED_ROWS
+              AND ${GeoBox.sql(COLUMN_LAT, COLUMN_LON)}
             ORDER BY $NEWEST_FIRST
             LIMIT 200
         """.trimIndent()
 
+        // 3.2.0 — La zona va en la consulta (GeoBox), no después del LIMIT: con 200 filas recientes
+        // en otro sitio (casa), aquí no quedaba ninguna muestra y H13 no se evaluaba.
+        val box = GeoBox.around(nearLocation.latitude, nearLocation.longitude, radiusMeters.toDouble())
         val cursor = db.rawQuery(
             query,
-            arrayOf(cellId, mnc, tac, mcc, radio.name, TRUSTED_BASELINE_MIN_SCORE.toString(), *since(thirtyDaysAgo))
+            arrayOf(cellId, mnc, tac, mcc, radio.name, TRUSTED_BASELINE_MIN_SCORE.toString(), *since(thirtyDaysAgo), *box.args())
         )
         val samples = mutableListOf<Int>()
         try {
@@ -2392,7 +2443,9 @@ class CellDbHelper(
                 Location.distanceBetween(
                     nearLocation.latitude, nearLocation.longitude, lat, lon, results
                 )
-                if (results[0] <= radiusMeters && dbm in -140..-30) {
+                // 3.2.0 (#51) — Misma portadora que la lectura (una fila sin canal no se descarta).
+                val sameCarrier = arfcn == null || cursor.isNull(3) || cursor.getInt(3) == arfcn
+                if (results[0] <= radiusMeters && dbm in -140..-30 && sameCarrier) {
                     samples.add(dbm)
                 }
             } while (cursor.moveToNext())
@@ -2517,7 +2570,7 @@ class CellDbHelper(
         val temporalSummary = getDailyEvidenceSummary(cleanWhere, args)
         val recentCutoff = nowMs - 48L * 60 * 60 * 1000
         readableDatabase.rawQuery(
-            "SELECT $COLUMN_TIMESTAMP,$COLUMN_LAT,$COLUMN_LON,$COLUMN_PCI,$COLUMN_ARFCN,$COLUMN_OBSERVED_AT_MS " +
+            "SELECT $COLUMN_TIMESTAMP,$COLUMN_LAT,$COLUMN_LON,$COLUMN_PCI,$COLUMN_ARFCN,$COLUMN_OBSERVED_AT_MS,$COLUMN_RF_SETTLED " +
                 "FROM $TABLE_HISTORY WHERE $cleanWhere ORDER BY $NEWEST_FIRST LIMIT 500",
             args
         ).use { c ->
@@ -2526,8 +2579,11 @@ class CellDbHelper(
                 detailedClean++
                 if (!c.isNull(1) && !c.isNull(2)) located++
                 // 3.0 (#22) — Validador por tecnología: el EARFCN 0 (Banda 1) es una portadora real.
-                val pci = if (!c.isNull(3)) RadioChannels.physicalIdOrNull(cell.radioTech, c.getInt(3)) else null
-                val arfcn = if (!c.isNull(4)) RadioChannels.channelOrNull(cell.radioTech, c.getInt(4)) else null
+                // 3.2.0 (#51) — Una fila sin asentar cuenta como observación (hora, posición), pero su
+                // PCI y su canal pueden ser los de la celda anterior: no se aprenden.
+                val rfUsable = c.isNull(6) || c.getInt(6) != 0
+                val pci = if (rfUsable && !c.isNull(3)) RadioChannels.physicalIdOrNull(cell.radioTech, c.getInt(3)) else null
+                val arfcn = if (rfUsable && !c.isNull(4)) RadioChannels.channelOrNull(cell.radioTech, c.getInt(4)) else null
                 if (pci != null) { pciCounts[pci] = (pciCounts[pci] ?: 0) + 1; rf++ }
                 if (arfcn != null) arfcnCounts[arfcn] = (arfcnCounts[arfcn] ?: 0) + 1
                 if (pci != null && arfcn != null) {
@@ -2678,6 +2734,7 @@ class CellDbHelper(
               AND $COLUMN_SCORE >= ?
               AND ${StoredReasons.cleanSql(COLUMN_FAILED_H)}
               AND ${observedSince(strict = true)}
+              AND $SETTLED_ROWS
             ORDER BY $NEWEST_FIRST
             LIMIT 200
         """.trimIndent()
@@ -2792,7 +2849,7 @@ class CellDbHelper(
         val mature = db.rawQuery(
             "SELECT COUNT(*),COUNT(DISTINCT substr($COLUMN_TIMESTAMP,1,10)) FROM $TABLE_HISTORY " +
                 "WHERE $COLUMN_CID=? AND $COLUMN_MNC=? AND $COLUMN_TAC=? AND $COLUMN_MCC=? " +
-                "AND $COLUMN_RADIO=? AND ${observedSince()} AND $eligibleSql",
+                "AND $COLUMN_RADIO=? AND ${observedSince()} AND $eligibleSql AND $SETTLED_ROWS",
             arrayOf(cellId, mnc, tac, mcc, radio.name, *since(thirtyDaysAgo),
                 TRUSTED_BASELINE_MIN_SCORE.toString(), h15Pattern)
         ).use { it.moveToFirst() && it.getInt(0) >= TRUSTED_BASELINE_MIN_SAMPLES &&
@@ -2811,6 +2868,7 @@ class CellDbHelper(
               AND $COLUMN_RADIO = ?
               AND $eligibleSql
               AND ${observedSince(strict = true)}
+              AND $SETTLED_ROWS
             ORDER BY ${ObservationTime.orderAscending(COLUMN_OBSERVED_AT_MS, COLUMN_TIMESTAMP, COLUMN_ID)}
         """.trimIndent()
 
@@ -2860,7 +2918,7 @@ class CellDbHelper(
         this.readableDatabase.rawQuery(
             "SELECT DISTINCT $COLUMN_CID, $COLUMN_PCI, $COLUMN_ARFCN FROM $TABLE_HISTORY " +
                 "WHERE $COLUMN_MNC=? AND $COLUMN_MCC=? AND $COLUMN_RADIO=? AND $COLUMN_CID<>? " +
-                "AND $COLUMN_PCI IN ($placeholders) AND ${observedSince(strict = true)}",
+                "AND $COLUMN_PCI IN ($placeholders) AND ${observedSince(strict = true)} AND $SETTLED_ROWS",
             arrayOf(mnc, mcc, radio.name, cellId, *pcis.map { it.toString() }.toTypedArray(), *since(recentWindow))
         ).use { c ->
             while (c.moveToNext()) {

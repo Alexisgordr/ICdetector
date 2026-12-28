@@ -45,6 +45,9 @@ internal class LocalProfileController(
      */
     fun onRowWritten(row: ObservationRow, historyId: Long) {
         val cell = row.cell
+        // 3.2.0 (#51) — Una fila sin asentar puede llevar la potencia y el RSRQ de la celda anterior
+        // bajo la celda nueva: el perfil local no aprende de ella ni la evalúa.
+        if (cell.heuristicReport.rfUnsettledCode != null) return
         val obs = LocalProfileShadow.Observation(
             historyId = historyId,
             context = ProfileContext(cell.mcc, cell.mnc, cell.tac, cell.cellId, cell.radioTech),

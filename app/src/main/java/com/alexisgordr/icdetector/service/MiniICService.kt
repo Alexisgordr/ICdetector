@@ -35,7 +35,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration.Companion.milliseconds
 import java.text.SimpleDateFormat
 import java.util.*
-import java.util.concurrent.CopyOnWriteArrayList
 import androidx.core.content.edit
 
 class MiniICService : Service() {
@@ -326,7 +325,12 @@ class MiniICService : Service() {
     /** 3.0 (#20) — Continuidad de cobertura: pérdidas de señal y huecos sin lecturas. */
     private val coverageContinuity = com.alexisgordr.icdetector.core.CoverageContinuity()
     private var prevRegisteredDbm: Int? = null
-    private val recentRegisteredDbmTrend = CopyOnWriteArrayList<Int>()
+    /** 3.2.0 — Potencias recientes de UNA celda (la que se deja), para la excepción de H14: ver PowerTrend. */
+    private val powerTrend = com.alexisgordr.icdetector.core.PowerTrend()
+    /** 3.2.0 (#51) — ¿Está asentada la identidad RF de la lectura? Ver RfSettleGate. */
+    private val rfSettleGate = com.alexisgordr.icdetector.core.RfSettleGate()
+    /** Última línea de «lectura sin asentar» escrita en el terminal (una por espera, no por lectura). */
+    private var lastUnsettledLog: String? = null
     // 3.0 (corte de campaña) — Cambios de servidora para H10, registrados al recibir cada lectura (ver CellChangeHistory).
     private val cellChanges = com.alexisgordr.icdetector.core.CellChangeHistory(ThreatAnalyzer.PING_PONG_WINDOW_MS)
     // 3.1.0 — H17 en sombra: churn de 15 min (ver CellChurn). Reloj monotónico de la entrega.
@@ -801,6 +805,10 @@ class MiniICService : Service() {
         cellChanges.clear()
         cellChurn.reset()
         lastChurnLog = null
+        // 3.2.0 (#51) — Y la espera de una lectura asentada, que comparaba con lecturas ya borradas.
+        rfSettleGate.reset()
+        powerTrend.clear()
+        lastUnsettledLog = null
     }
 
     private fun registerScreenReceiver() {
@@ -1228,6 +1236,19 @@ class MiniICService : Service() {
                 // su cambio. La foto (snapshot) se toma en el análisis.
                 cellChurn.observe(com.alexisgordr.icdetector.core.ServingIdentityChange.of(activeRaw), deliveredAtElapsedMs)
             }
+            // 3.2.0 (#51) — También aquí, en orden de entrega y DESPUÉS de H10 y H17 (que cuentan el
+            // cambio de identidad aunque la lectura no esté asentada): ¿repite esta lectura el PCI y
+            // el canal de la anterior? PCI y canal validados por tecnología; un centinela es «no se sabe».
+            val rfSettleObserved = activeRaw?.takeIf { it.cellId != "N/A" }?.let {
+                rfSettleGate.observe(
+                    com.alexisgordr.icdetector.core.RfSettleGate.Key(
+                        it.identityKey,
+                        com.alexisgordr.icdetector.core.RadioChannels.physicalIdOrNull(it.radioTech, it.pci),
+                        com.alexisgordr.icdetector.core.RadioChannels.channelOrNull(it.radioTech, it.arfcn)
+                    ),
+                    observationToken, deliveredAtElapsedMs
+                )
+            }
             val cellChangeHistory = cellChanges.snapshot()
 
             writeGate.launchSource(scope, Dispatchers.IO) {
@@ -1254,7 +1275,7 @@ class MiniICService : Service() {
                     prevNrArfcn = null
                     bandContext = null
                     prevRegisteredDbm = null
-                    recentRegisteredDbmTrend.clear()
+                    powerTrend.clear()
                     // 3.1.0 — H17: el churn de antes de la pérdida o del hueco no se suma al de después.
                     // Esta entrega (y las posteriores) ya están observadas: solo se olvida lo anterior.
                     cellChurn.restartAt(deliveredAtElapsedMs, servedAtMs = activeRaw != null)
@@ -1418,9 +1439,25 @@ class MiniICService : Service() {
                 val reputation: CellReputation? = cachedReputation
                 val rfFingerprint: CellRfFingerprint? = cachedFingerprint
                 val localTrustEvidence = cachedLocalTrustEvidence
+                // 3.2.0 (#51) — Un par (canal, PCI) que la celda ya tiene en su historial limpio, y que
+                // no es simplemente el de la lectura anterior, se da por asentado sin esperar a la
+                // segunda lectura (RfSettleGate.knownPairSettles). La evidencia es la de ESTA celda:
+                // se acaba de leer o está en caché por su identidad.
+                val rfSettle = rfSettleObserved?.let { observed ->
+                    if (com.alexisgordr.icdetector.core.RfSettleGate.knownPairSettles(observed, localTrustEvidence.knownPcisByArfcn)) {
+                        rfSettleGate.settleByKnownPair(observed)
+                    } else observed
+                }
+                val unsettledLog = rfSettle?.cause?.let { com.alexisgordr.icdetector.core.RfSettleGate.line(it) }
+                    ?: com.alexisgordr.icdetector.core.RfSettleGate.EXPIRED_LINE.takeIf { rfSettle?.expired == true }
+                if (unsettledLog != null && unsettledLog != lastUnsettledLog) appendLog("[RADIO]", unsettledLog)
+                lastUnsettledLog = unsettledLog
 
                 if (canQuery) {
-                    val signature = activeRaw.identityKey
+                    // 3.2.0 (#51) — La línea base de potencia es por portadora: el canal entra en la clave
+                    // de la caché, o una lectura en otra portadora usaría durante 60 s la de la anterior.
+                    val baselineChannel = com.alexisgordr.icdetector.core.RadioChannels.channelOrNull(activeRaw.radioTech, activeRaw.arfcn)
+                    val signature = activeRaw.identityKey + "|" + (baselineChannel ?: "")
                     val now = System.currentTimeMillis()
                     // ¿Cuánto te has movido desde el último prefetch? (afecta al baseline, que
                     // filtra muestras por cercanía). Si te mueves mucho, hay que reconsultar.
@@ -1448,7 +1485,7 @@ class MiniICService : Service() {
                         )
                         signalBaseline = dbHelper.getCellSignalBaseline(
                             activeRaw.cellId, activeRaw.mnc, activeRaw.tac, activeRaw.mcc,
-                            activeRaw.radioTech, currentLocation
+                            activeRaw.radioTech, currentLocation, arfcn = baselineChannel
                         )
                         cachedCellSignature = signature
                         cachedLocationLat = currentLocation.latitude
@@ -1505,7 +1542,9 @@ class MiniICService : Service() {
                             previousDbm = prevRegisteredDbm,
                             previousBandSite = prevBandSite,
                             previousNrArfcn = prevNrArfcn,
-                            recentRegisteredDbm = recentRegisteredDbmTrend.toList(),
+                            recentRegisteredDbm = powerTrend.beforeChange(),
+                            // 3.2.0 (#51) — Lectura sin asentar: H13, H14 y H15 no se evalúan.
+                            rfUnsettled = rfSettle?.cause,
                             rfStability = rfStability,
                             reputation = reputation,
                             rfFingerprint = rfFingerprint,
@@ -1687,15 +1726,20 @@ class MiniICService : Service() {
                         // 2. Contexto de banda para la heurística 14 (tras el análisis, de modo que el
                         // PRÓXIMO ciclo compare contra estos valores).
                         // 3.1.0 (#37) — Una lectura sin canal de la MISMA celda ya no borra su banda.
-                        val nextBand = com.alexisgordr.icdetector.core.BandContext.next(bandContext, active)
-                        bandContext = nextBand
-                        prevBand = nextBand.lteBand
-                        prevBandSite = nextBand.site
-                        prevNrArfcn = nextBand.nrArfcn
-                        prevRegisteredDbm = active.dbm
-                        if (active.dbm != Int.MAX_VALUE && active.dbm != -999) {
-                            recentRegisteredDbmTrend.add(active.dbm)
-                            while (recentRegisteredDbmTrend.size > 6) recentRegisteredDbmTrend.removeAt(0)
+                        // 3.2.0 (#51) — Solo con la lectura asentada. Una lectura mezclada trae el canal
+                        // y la potencia de la celda ANTERIOR bajo la celda nueva: guardarla como contexto
+                        // hacía que la siguiente (la real) se comparase consigo misma y H14 nunca
+                        // fallase en esos módems. Sin tocar el contexto, la lectura asentada se compara
+                        // con la banda y la potencia de antes del cambio.
+                        if (active.heuristicReport.rfUnsettledCode == null) {
+                            val nextBand = com.alexisgordr.icdetector.core.BandContext.next(bandContext, active)
+                            bandContext = nextBand
+                            prevBand = nextBand.lteBand
+                            prevBandSite = nextBand.site
+                            prevNrArfcn = nextBand.nrArfcn
+                            prevRegisteredDbm = active.dbm
+                            // 3.2.0 — Por celda: ver PowerTrend.
+                            powerTrend.record(active.identityKey, active.dbm)
                         }
 
                         // 3. El resultado visible y su fecha de validez se publican juntos, sin nada
@@ -2203,6 +2247,10 @@ class MiniICService : Service() {
             // Misma celda que en el ciclo anterior: muestreo periódico (ver más abajo). Solo en la
             // ruta del bucle principal (confirmed = true), nunca en la de re-análisis tras la API,
             // para no duplicar filas por el mismo instante.
+            // 3.2.0 (#51) — Si la fila del cambio de celda se guardó sin asentar, la primera lectura
+            // asentada de la visita deja su propia fila: sin ella, una celda por la que solo se pasa
+            // no tendría ninguna fila de la que aprender su RF.
+            observationPersistence.recordSettledIfAwaited(cell, context)
             observationPersistence.recordPeriodicIfDue(cell, isScreenOn, context)
         }
 

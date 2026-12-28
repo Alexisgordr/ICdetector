@@ -30,8 +30,8 @@ import org.junit.Test
  * `stadium pushed to 800 MHz - why H14 fires or not`. Short answer: a cell built without its radio
  * technology (RadioTech.UNKNOWN, the default of CellData) makes H14 not evaluable at all, and the
  * runner of ScenarioTest builds its cells that way. That was a bench artefact. The same test also
- * pins a real quirk found on the way: a phone bounced between two cells stops failing H14 after two
- * readings, because the alternating powers read as a falling signal.
+ * records a real quirk found on the way and fixed in 3.2.0: a phone bounced between two cells
+ * stopped failing H14 after two readings, because the alternating powers read as a falling signal.
  *
  * Limits: synthetic readings, no position (H11/H16 are not walked), no storage. A green bench proves
  * the engine does not fire on what is known to be normal. It proves nothing about a real attacker.
@@ -153,7 +153,8 @@ class EnvironmentScenarioTest {
     @Test fun `safe - stadium load balancing inside one base station`() {
         val r = assertSafe("STADIUM_LOAD_BALANCING", stadiumLoadBalancing(), emptySet(), 100)
         // The two drops to 800 MHz are seen as downgrades and exempted because the eNodeB is the same.
-        assertEquals(listOf(2, 6), r.steps.filter { it.bandDowngrade == Band.SAME_SITE }.map { it.index })
+        // (On the second reading of each visit: the first one of a new cell waits, #51.)
+        assertEquals(listOf(3, 7), r.steps.filter { it.bandDowngrade == Band.SAME_SITE }.map { it.index })
         assertEquals(0, r.steps.count { it.bandDowngrade == Band.FAILED })
     }
 
@@ -165,17 +166,18 @@ class EnvironmentScenarioTest {
         val r = assertSafe("PARKING_IN", parkingIn(), emptySet(), 100)
         // High band at -90 -> 800 MHz at -84: stronger new cell, another site... and exempt, because
         // the signal had been falling step by step.
-        assertEquals(Band.DEGRADING, r.steps[4].bandDowngrade)
+        assertEquals(Band.NOT_EVALUATED, r.steps[4].bandDowngrade)   // first reading of the new cell: waits (#51)
+        assertEquals(Band.DEGRADING, r.steps[5].bandDowngrade)
     }
 
     @Test fun `safe - out of a car park`() {
         val r = assertSafe("PARKING_OUT", parkingOut(), emptySet(), 100)
-        assertEquals(Band.NOT_A_DOWNGRADE, r.steps[3].bandDowngrade)
+        assertEquals(Band.NOT_A_DOWNGRADE, r.steps[4].bandDowngrade)
     }
 
     @Test fun `safe - lift`() {
         val r = assertSafe("LIFT", lift(), emptySet(), 100)
-        assertEquals(Band.NEW_WEAK, r.steps[2].bandDowngrade)
+        assertEquals(Band.NEW_WEAK, r.steps[3].bandDowngrade)
     }
 
     @Test fun `safe - operator power boost in a city`() { assertSafe("OPERATOR_POWER_BOOST_CITY", operatorPowerBoostCity(), setOf("H13"), 88) }
@@ -247,18 +249,23 @@ class EnvironmentScenarioTest {
      *  a) cells without radio technology (what the first bench used): H14 is not evaluable. Only H10.
      *  b) the 800 MHz cell belongs to the same eNodeB: exempt by design (#10). Only H10.
      *  c) another site, weaker than the cell just left: coverage fallback by design. Only H10.
-     *  d) another site and STRONGER: H14 fails on the first two drops (once together with H10,
-     *     score 50) and then stops failing.
+     *  d) another site and STRONGER: H14 fails on every drop, together with H10 (score 50).
      *
-     * So (a) was the bench, and (b) and (c) are intended. (d) shows something the first bench could
-     * not see: from the third drop on H14 is exempted as DEGRADING. The "signal was falling" trend is
-     * the last four powers of the SERVING cell, whichever cell that was; bouncing between a -80 cell
-     * and a -70 cell gives -70, -80, -70, -80, which the trend reads as a fall. A phone that is being
-     * bounced therefore stops failing H14 after two readings, and never three in a row: no alarm.
-     * Pinned here as it is today; whether the trend should be per cell is a decision for the engine
-     * phases of 3.2.0, not for this bench.
+     * So (a) was the bench, and (b) and (c) are intended.
+     *
+     * The phone changes cell on EVERY reading here, so no reading ever repeats the previous one: the
+     * settle gate (#51) waits for three readings and then lets the rules run on raw readings
+     * (readings 1 to 3 are not judged by H14; from the fourth on they are).
+     *
+     * (d) used to hide a quirk, found with this bench and fixed in 3.2.0: after two drops H14 went
+     * exempt as DEGRADING, because the "signal was falling" trend mixed the powers of both cells
+     * (-70, -80, -70, -80 reads as a fall). The trend is now per cell ([PowerTrend]) and H14 fails on
+     * each drop. There is still no confirmed alarm: the readings on the high-band cell in between
+     * score 75, which is not suspicious, so three suspicious readings in a row never happen.
      */
     @Test fun `stadium pushed to 800 MHz - why H14 fires or not`() {
+        val drops = listOf(5, 7, 9)   // low-band readings once the gate has given up waiting
+
         // a) No radio technology: the artefact of the first bench.
         val a = harness.run(stadiumPushed(otherSite, lowDbm = -70, tech = RadioTech.UNKNOWN))
         assertEquals(setOf("H10"), a.failedRules)
@@ -268,25 +275,30 @@ class EnvironmentScenarioTest {
         // b) Same eNodeB.
         val b = harness.run(stadiumPushed(homeSectorB, lowDbm = -70))
         assertEquals(setOf("H10"), b.failedRules)
-        assertEquals(listOf(1, 3), b.steps.filter { it.bandDowngrade == Band.SAME_SITE }.map { it.index })
+        assertEquals(drops, b.steps.filter { it.bandDowngrade == Band.SAME_SITE }.map { it.index })
         assertEquals(0, b.alarms)
 
         // c) Another site, weaker.
         val c = harness.run(stadiumPushed(otherSite, lowDbm = -86))
         assertEquals(setOf("H10"), c.failedRules)
-        assertEquals(listOf(1, 3, 5, 7, 9), c.steps.filter { it.bandDowngrade == Band.COVERAGE_FALLBACK }.map { it.index })
+        assertEquals(drops, c.steps.filter { it.bandDowngrade == Band.COVERAGE_FALLBACK }.map { it.index })
         assertEquals(0, c.alarms)
 
         // d) Another site, stronger.
         val d = harness.run(stadiumPushed(otherSite, lowDbm = -70))
         assertEquals(setOf("H10", "H14"), d.failedRules)
-        assertEquals(listOf(1, 3), d.steps.filter { it.bandDowngrade == Band.FAILED }.map { it.index })
+        assertEquals(drops, d.steps.filter { it.bandDowngrade == Band.FAILED }.map { it.index })
         assertEquals("H10 + H14 in the same reading", 50, d.minScore)
-        assertEquals(setOf("H10", "H14"), d.steps[3].failedRules)
-        assertEquals("alternating powers read as a falling signal", listOf(5, 7, 9), d.steps.filter { it.bandDowngrade == Band.DEGRADING }.map { it.index })
-        assertEquals("the same quirk hides the same-site reason in (b)", listOf(5, 7, 9), b.steps.filter { it.bandDowngrade == Band.DEGRADING }.map { it.index })
-        assertEquals("one suspicious reading is not three: no confirmed alarm", 0, d.alarms)
+        drops.forEach { assertEquals(setOf("H10", "H14"), d.steps[it].failedRules) }
+        assertEquals("the falling-signal exemption no longer takes two cells for one", 0, d.steps.count { it.bandDowngrade == Band.DEGRADING })
+        assertEquals("three suspicious readings in a row never happen: no confirmed alarm", 0, d.alarms)
         assertEquals(0, d.promotions)
+
+        // The settle gate in all three LTE variants: three readings waited for, then raw.
+        listOf(b, c, d).forEach { r ->
+            assertEquals(listOf(1, 2, 3), r.steps.filter { it.rfUnsettled == RfSettleGate.SettleCause.HANDOVER }.map { it.index })
+            assertTrue(r.steps.drop(4).all { it.rfUnsettled == null })
+        }
     }
 
     /**

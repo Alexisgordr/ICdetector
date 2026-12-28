@@ -24,7 +24,10 @@ import com.alexisgordr.icdetector.models.identityKey
  *    the readings with [BandContext.next], as the service does, instead of typed in per scenario;
  *  - cells are LTE by radio technology ([lte]), so H14 can be evaluated at all: with the default
  *    RadioTech.UNKNOWN the rule is N/A whatever the bands are;
- *  - every step keeps the H14 outcome ([BandDowngradeRule.Outcome]) so a test can pin WHY it passed.
+ *  - every step keeps the H14 outcome ([BandDowngradeRule.Outcome]) so a test can pin WHY it passed;
+ *  - 3.2.0 (#51) the settle gate is in the chain ([RfSettleGate]): the first reading of a run, of a
+ *    new cell or of a new PCI/channel is not judged by H13, H14 and H15 unless the pair is known for
+ *    the cell, and it does not become band context. The H14 trend is per cell ([PowerTrend]).
  *
  * Limits, stated so nobody reads more into a green bench than it proves:
  *  - no position: H11 and H16 are not walked (the analyzer takes an Android Location);
@@ -50,7 +53,13 @@ internal class ScenarioHarness(private val cycleMs: Long = CYCLE_MS) {
          * Service was lost before this reading (coverage gap): the service drops the band context and
          * interrupts the streak and the episode. The reading itself is then analysed normally.
          */
-        val afterCoverageGap: Boolean = false
+        val afterCoverageGap: Boolean = false,
+        /**
+         * 3.2.0 (#51) — (channel -> PCIs) this cell already has in its clean history, as local trust
+         * evidence gives it. A known pair that is not the previous reading's settles at once
+         * (RfSettleGate.knownPairSettles). Empty = a cell with no history.
+         */
+        val knownPcisByArfcn: Map<Int, Set<Int>> = emptyMap()
     )
 
     data class StepResult(
@@ -60,7 +69,9 @@ internal class ScenarioHarness(private val cycleMs: Long = CYCLE_MS) {
         /** What the service would publish: after the episode tracker and the temporal confirmation. */
         val published: CellData,
         val bandDowngrade: BandDowngradeRule.Outcome,
-        val promoted: Boolean
+        val promoted: Boolean,
+        /** 3.2.0 (#51) — Why the RF of this reading was not settled, or null. */
+        val rfUnsettled: RfSettleGate.SettleCause? = null
     ) {
         val failedRules: Set<String> get() = failedRuleIds(analyzed)
     }
@@ -84,7 +95,8 @@ internal class ScenarioHarness(private val cycleMs: Long = CYCLE_MS) {
         val history = CellChangeHistory(PingPongRule.WINDOW_MS)
         var band: BandContext? = null
         var previousDbm: Int? = null
-        val trend = ArrayList<Int>()
+        val trend = PowerTrend()
+        val settle = RfSettleGate()
         val results = ArrayList<StepResult>(steps.size)
 
         steps.forEachIndexed { i, step ->
@@ -99,14 +111,24 @@ internal class ScenarioHarness(private val cycleMs: Long = CYCLE_MS) {
             }
             history.observe(ServingIdentityChange.of(step.active), wallMs)
             val changes = history.snapshot()
+            // 3.2.0 (#51) — As the service: observed on delivery (after H10), completed with the
+            // cell's known pairs before the analysis.
+            val observed = settle.observe(
+                RfSettleGate.Key(
+                    step.active.identityKey,
+                    RadioChannels.physicalIdOrNull(step.active.radioTech, step.active.pci),
+                    RadioChannels.channelOrNull(step.active.radioTech, step.active.arfcn)
+                ), elapsedMs, elapsedMs
+            )
+            val rfSettle = if (RfSettleGate.knownPairSettles(observed, step.knownPcisByArfcn)) settle.settleByKnownPair(observed) else observed
 
-            val bandOutcome = BandDowngradeRule.evaluate(
+            val bandOutcome = if (rfSettle.cause != null) BandDowngradeRule.Outcome.NOT_EVALUATED else BandDowngradeRule.evaluate(
                 active = step.active,
                 previousBand = band?.lteBand,
                 previousDbm = previousDbm,
                 previousBandSite = band?.site,
                 previousNrArfcn = band?.nrArfcn,
-                recentRegisteredDbm = trend.toList()
+                recentRegisteredDbm = trend.beforeChange()
             ).outcome
             val analyzed = ThreatAnalyzer.analyzeThreats(
                 active = step.active,
@@ -119,7 +141,8 @@ internal class ScenarioHarness(private val cycleMs: Long = CYCLE_MS) {
                 previousDbm = previousDbm,
                 previousBandSite = band?.site,
                 previousNrArfcn = band?.nrArfcn,
-                recentRegisteredDbm = trend.toList(),
+                recentRegisteredDbm = trend.beforeChange(),
+                rfUnsettled = rfSettle.cause,
                 rfStability = step.rfStability,
                 reputation = step.reputation,
                 rfFingerprint = step.rfFingerprint,
@@ -140,13 +163,15 @@ internal class ScenarioHarness(private val cycleMs: Long = CYCLE_MS) {
                 episode.cell, token, isFreshDelivery = true,
                 heldWithoutEvidence = episode.heldWithoutEvidence, confirmationKey = key
             )
-            results += StepResult(i, analyzed, published, bandOutcome, episode.promoted)
+            results += StepResult(i, analyzed, published, bandOutcome, episode.promoted, rfSettle.cause)
 
-            // Same order as the service: the context for the NEXT reading is taken after publishing.
-            band = BandContext.next(band, step.active)
-            previousDbm = step.active.dbm
-            trend.add(step.active.dbm)
-            while (trend.size > TREND_SIZE) trend.removeAt(0)
+            // Same order as the service: the context for the NEXT reading is taken after publishing,
+            // and only from a settled reading (an unsettled one may carry the previous cell's band).
+            if (rfSettle.cause == null) {
+                band = BandContext.next(band, step.active)
+                previousDbm = step.active.dbm
+                trend.record(step.active.identityKey, step.active.dbm)
+            }
         }
         return Outcome(results)
     }
@@ -155,8 +180,6 @@ internal class ScenarioHarness(private val cycleMs: Long = CYCLE_MS) {
         const val START_MS = 1_700_000_000_000L
         /** One reading every 3 s: three cell changes fit in the 10 s window of H10. */
         const val CYCLE_MS = 3_000L
-        /** The service keeps the last six registered powers for the H14 trend. */
-        const val TREND_SIZE = 6
 
         /** SIM 214-07 registered on [network], as in the field data. */
         fun homeService(network: String = "21407", roaming: Boolean = false) = ServiceStateSnapshot(
