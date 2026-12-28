@@ -72,7 +72,21 @@ class RfSettleGate(
      */
     @Synchronized
     fun observe(key: Key, observationToken: Long?, nowMs: Long): Verdict {
-        lastVerdict?.let { if (observationToken != null && observationToken == lastToken) return it }
+        // The same modem sample delivered again (same timestamp AND same data) is not a second
+        // reading: same verdict. Two guards, because some modems repeat a timestamp on readings that
+        // are in fact different (the app already knows them: H1 abstains there): a reading with other
+        // data is a new reading whatever its timestamp, and a wait never outlives [expiryMs] even if
+        // the timestamp never changes. Without them such a modem would leave H13, H14 and H15 in N/A,
+        // and its rows unused as radio history, for as long as the timestamp stayed frozen.
+        lastVerdict?.let { verdict ->
+            if (observationToken != null && observationToken == lastToken && verdict.current == key) {
+                val since = unsettledSinceMs
+                if (!verdict.settled && since != null && nowMs - since >= expiryMs) {
+                    return verdict.copy(settled = true, cause = null, expired = true).also { lastVerdict = it }
+                }
+                return verdict
+            }
+        }
         lastToken = observationToken
         val previous = last
         val cause: SettleCause? = when {

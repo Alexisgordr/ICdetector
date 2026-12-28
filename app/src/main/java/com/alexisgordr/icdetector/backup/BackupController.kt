@@ -29,7 +29,7 @@ object BackupController {
             runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
         ) ?: ""
         return try {
-            context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+            com.alexisgordr.icdetector.utils.ExportUtils.openTruncating(context.contentResolver, uri)?.use { out ->
                 BackupExporter.export(context, helper, database, version, out)
             } ?: BackupExporter.Result.Failed("NO_OUTPUT")
         } catch (e: Exception) {

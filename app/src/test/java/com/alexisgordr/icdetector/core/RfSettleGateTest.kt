@@ -62,6 +62,22 @@ class RfSettleGateTest {
         val again = gate.observe(Key("A", 402, 2950), 1_000L, 1_500L)
         assertFalse(a.settled)
         assertEquals("same verdict for the same token", a, again)
+        // A modem with a frozen timestamp: other data under the same token is a new reading...
+        val frozen = RfSettleGate()
+        frozen.observe(Key("Z", 1, 2950), 7L, 0L)
+        assertFalse(frozen.observe(Key("A", 402, 2950), 7L, 3_000L).settled)
+        assertFalse("still a change: A now shows another PCI", frozen.observe(Key("A", 87, 2950), 7L, 6_000L).settled)
+        assertTrue("and the second equal reading settles it, token or not", frozen.observe(Key("A", 87, 2950), 8L, 9_000L).settled)
+        // ...and a wait on the very same sample never outlives the expiry.
+        val stuck = RfSettleGate()
+        stuck.observe(Key("Z", 1, 2950), 7L, 0L)
+        assertFalse(stuck.observe(Key("A", 402, 2950), 9L, 3_000L).settled)
+        assertFalse(stuck.observe(Key("A", 402, 2950), 9L, 20_000L).settled)
+        val late = stuck.observe(Key("A", 402, 2950), 9L, 3_000L + RfSettleGate.EXPIRY_MS)
+        assertTrue(late.settled)
+        assertTrue(late.expired)
+        assertNull(late.cause)
+        assertTrue("and it stays so on the next repeat", stuck.observe(Key("A", 402, 2950), 9L, 60_000L).settled)
         assertTrue("a new sample does", gate.observe(Key("A", 402, 2950), 4_000L, 4_000L).settled)
     }
 

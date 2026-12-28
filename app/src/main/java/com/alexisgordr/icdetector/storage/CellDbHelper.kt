@@ -2451,6 +2451,10 @@ class CellDbHelper(
 
         if (!hasMatureTrustedBaseline(cellId, mnc, tac, mcc, radio, thirtyDaysAgo)) return null
 
+        // La portadora también va en la consulta, antes del LIMIT: una celda con 200 filas recientes
+        // en su portadora habitual no dejaría ninguna de las otras entre las 200 elegidas.
+        val onCarrier = if (arfcn == null) "" else "AND ($COLUMN_ARFCN IS NULL OR $COLUMN_ARFCN = ?)"
+
         val query = """
             SELECT $COLUMN_DBM, $COLUMN_LAT, $COLUMN_LON, $COLUMN_ARFCN
             FROM $TABLE_HISTORY
@@ -2466,6 +2470,7 @@ class CellDbHelper(
               AND ${observedSince(strict = true)}
               AND $SETTLED_ROWS
               AND ${GeoBox.sql(COLUMN_LAT, COLUMN_LON)}
+              $onCarrier
             ORDER BY $NEWEST_FIRST
             LIMIT 200
         """.trimIndent()
@@ -2475,7 +2480,8 @@ class CellDbHelper(
         val box = GeoBox.around(nearLocation.latitude, nearLocation.longitude, radiusMeters.toDouble())
         val cursor = db.rawQuery(
             query,
-            arrayOf(cellId, mnc, tac, mcc, radio.name, TRUSTED_BASELINE_MIN_SCORE.toString(), *since(thirtyDaysAgo), *box.args())
+            arrayOf(cellId, mnc, tac, mcc, radio.name, TRUSTED_BASELINE_MIN_SCORE.toString(), *since(thirtyDaysAgo), *box.args(),
+                *(arfcn?.let { arrayOf(it.toString()) } ?: emptyArray()))
         )
         val samples = mutableListOf<Int>()
         try {
@@ -2766,6 +2772,15 @@ class CellDbHelper(
 
         if (!hasMatureTrustedBaseline(cellId, mnc, tac, mcc, radio, ninetyDaysAgo)) return null
 
+        // 3.2.0 — La zona se aplica en la consulta, antes del LIMIT, como en la línea base de
+        // potencia. Antes se tomaban las 200 filas más recientes de la celda y DESPUÉS se filtraba
+        // por distancia: con 200 filas recientes de casa, en cualquier otro sitio quedaban menos de
+        // las necesarias y esta parte de H13 no se evaluaba allí. Las filas sin posición siguen
+        // contando, igual que en isSampleInZone.
+        val box = nearLocation?.let { GeoBox.around(it.latitude, it.longitude, radiusMeters.toDouble()) }
+        val inZone = if (box == null) "" else
+            "AND ($COLUMN_LAT IS NULL OR $COLUMN_LON IS NULL OR (${GeoBox.sql(COLUMN_LAT, COLUMN_LON)}))"
+
         val query = """
             SELECT $COLUMN_RSRQ, $COLUMN_SINR, $COLUMN_LAT, $COLUMN_LON
             FROM $TABLE_HISTORY
@@ -2780,6 +2795,7 @@ class CellDbHelper(
               AND ${StoredReasons.cleanSql(COLUMN_FAILED_H)}
               AND ${observedSince(strict = true)}
               AND $SETTLED_ROWS
+              $inZone
             ORDER BY $NEWEST_FIRST
             LIMIT 200
         """.trimIndent()
@@ -2788,7 +2804,7 @@ class CellDbHelper(
         val sinrs = mutableListOf<Int>()
         db.rawQuery(
             query,
-            arrayOf(cellId, mnc, tac, mcc, radio.name, TRUSTED_BASELINE_MIN_SCORE.toString(), *since(ninetyDaysAgo))
+            arrayOf(cellId, mnc, tac, mcc, radio.name, TRUSTED_BASELINE_MIN_SCORE.toString(), *since(ninetyDaysAgo), *(box?.args() ?: emptyArray()))
         ).use { cursor ->
             if (cursor.moveToFirst()) {
                 do {

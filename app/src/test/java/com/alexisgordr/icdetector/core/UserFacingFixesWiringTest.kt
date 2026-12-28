@@ -131,12 +131,25 @@ class UserFacingFixesWiringTest {
         var opens = 0
         writers.forEach { path ->
             val text = src(path)
-            val all = Regex("openOutputStream\\(([^)]*)\\)").findAll(text).map { it.groupValues[1] }.toList()
-            assertTrue("$path opens its destination", all.isNotEmpty())
-            all.forEach { assertTrue("$path: openOutputStream($it)", it.endsWith("\"wt\"")) }
-            opens += all.size
+            val all = Regex("ExportUtils\\.openTruncating\\(").findAll(text).count()
+            assertTrue("$path opens its destination", all > 0)
+            opens += all
+            // Nobody opens a destination on their own: only the helper, which tries "wt" first.
+            val direct = Regex("openOutputStream\\(([^)]*)\\)").findAll(text).map { it.groupValues[1] }.toList()
+            assertEquals(path, if (path == "utils/ExportUtils.kt") listOf("uri, mode") else emptyList(), direct)
         }
         assertEquals("two CSVs, four ZIPs and the backup", 7, opens)
+        // Truncating first; plain write only for a provider that refuses it (as before 3.2.0).
+        assertEquals(listOf("wt", "w"), ExportCleanup.OPEN_MODES)
+        val tried = mutableListOf<String>()
+        assertEquals("stream", ExportCleanup.openWithFallback { mode -> tried += mode; "stream" })
+        assertEquals(listOf("wt"), tried)
+        tried.clear()
+        assertEquals("plain", ExportCleanup.openWithFallback { mode -> tried += mode; if (mode == "wt") throw java.io.FileNotFoundException("Unsupported mode: wt") else "plain" })
+        assertEquals(listOf("wt", "w"), tried)
+        val failure = runCatching { ExportCleanup.openWithFallback<String> { mode -> throw SecurityException("denied $mode") } }.exceptionOrNull()
+        assertTrue("the last failure reaches the caller, which reports it", failure is SecurityException && failure.message == "denied w")
+        assertEquals("a provider may also answer null", null, ExportCleanup.openWithFallback<String?> { null })
         val utils = src("utils/ExportUtils.kt")
         assertEquals("both CSV exports clean up", 2, Regex("\\}\\.onFailure \\{ removeIfEmpty\\(context, uri\\) \\}").findAll(utils).count())
         assertTrue(utils.contains("ExportCleanup.shouldRemove(size)") && utils.contains("DocumentsContract.deleteDocument(context.contentResolver, uri)"))

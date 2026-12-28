@@ -83,7 +83,7 @@ object ExportUtils {
             val resolver = context.contentResolver
             // 3.2.0 — "wt": truncate. Plain "w" does not guarantee it since Android 10: over a larger
             // existing file the new rows were followed by the old ones, and the count still matched.
-            resolver.openOutputStream(uri, "wt").use { outputStream ->
+            com.alexisgordr.icdetector.utils.ExportUtils.openTruncating(resolver, uri).use { outputStream ->
                 requireNotNull(outputStream) { "El destino no permitió abrir el archivo" }
                 OutputStreamWriter(outputStream, StandardCharsets.UTF_8).use { writer ->
                     writer.append(CSV_HEADER).append("\n")
@@ -99,6 +99,13 @@ object ExportUtils {
                 }
             }
         }.onFailure { removeIfEmpty(context, uri) }
+
+    /**
+     * 3.2.0 — Opens an export destination for writing from scratch: truncating if the provider
+     * supports it, plain write if it does not (see ExportCleanup.OPEN_MODES).
+     */
+    fun openTruncating(resolver: android.content.ContentResolver, uri: Uri): java.io.OutputStream? =
+        com.alexisgordr.icdetector.core.ExportCleanup.openWithFallback { mode -> resolver.openOutputStream(uri, mode) }
 
     /**
      * 3.2.0 (#63) — A failed export must not leave an empty file behind (see
@@ -218,7 +225,7 @@ object ExportUtils {
     /** Exporta los eventos de servicio (del más antiguo al más reciente) a [uri]. */
     fun exportServiceStateCsv(context: Context, uri: Uri, events: List<ServiceStateSnapshot>): Result<Int> =
         runCatching {
-            context.contentResolver.openOutputStream(uri, "wt").use { outputStream ->
+            com.alexisgordr.icdetector.utils.ExportUtils.openTruncating(context.contentResolver, uri).use { outputStream ->
                 requireNotNull(outputStream) { "El destino no permitió abrir el archivo" }
                 OutputStreamWriter(outputStream, StandardCharsets.UTF_8).use { writer ->
                     writer.append(SERVICE_STATE_CSV_HEADER).append("\n")

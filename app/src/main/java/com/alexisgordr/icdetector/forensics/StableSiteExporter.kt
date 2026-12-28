@@ -12,7 +12,7 @@ object StableSiteExporter {
         val files=StableSiteExportNote.withPrivacyNote(db.readConsistently { db.getStableSiteExportFiles() })
         // 3.2.0 — "wt": truncate. Plain "w" does not guarantee it since Android 10, so writing over a
         // larger existing file left its old tail after the new ZIP (a corrupt archive).
-        context.contentResolver.openOutputStream(uri, "wt")?.use { raw ->
+        com.alexisgordr.icdetector.utils.ExportUtils.openTruncating(context.contentResolver, uri)?.use { raw ->
             ZipOutputStream(raw).use { zip -> files.forEach { (name,text) ->
                 zip.putNextEntry(ZipEntry(name));zip.write(text.toByteArray());zip.closeEntry()
             } }
