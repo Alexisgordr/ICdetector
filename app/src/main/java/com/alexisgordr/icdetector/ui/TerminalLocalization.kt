@@ -16,6 +16,18 @@ internal fun localizeTerminalLine(line: String): String {
     return translated
 }
 
+/**
+ * 3.2.0 — English for a text shown on the main card. If the table translates nothing of a
+ * non-blank text, [fallback] (a generic English label) is shown instead of a Spanish sentence.
+ * Until 3.1.8 the English interface always showed the generic label there, so the reason of a
+ * sub-threshold observation was visible only in Spanish.
+ */
+internal fun englishOrFallback(text: String, fallback: String): String {
+    if (text.isBlank()) return text
+    val english = localizeTerminalLine(text)
+    return if (english == text) fallback else english
+}
+
 private val replacements = linkedMapOf(
     // v2.10.8 — Prefijo de las observaciones sub-umbral. El dato guardado sigue en castellano
     // (SUBTHRESHOLD_PREFIX); solo se traduce al mostrarlo.
@@ -117,6 +129,12 @@ private val replacements = linkedMapOf(
         "History pruning skipped: the phone's clock is ahead of the last stored observation; nothing was deleted.",
     "Poda de histórico omitida: borraría" to "History pruning skipped: it would delete",
     // 3.2.0 — Poda por partes tras una pausa larga.
+    // 3.2.0 (#61) — 2G/3G y llamadas de voz.
+    "Red 2G/3G en uso durante una llamada (probable llamada sin VoLTE)" to "2G/3G network in use during a call (probably a call without VoLTE)",
+    "Red 2G/3G: el cambio coincide con una llamada (probable llamada sin VoLTE). Aviso sustituido por el de llamada." to
+        "2G/3G network: the change coincides with a call (probably a call without VoLTE). Notice replaced by the call notice.",
+    "Red 2G/3G: sigue en uso un minuto después de terminar la llamada" to "2G/3G network: still in use a minute after the call ended",
+    ", sin sonido." to ", no sound.",
     "Poda de histórico por partes: había" to "History pruned in parts: there were",
     "registros caducados (de" to "expired records (of",
     " %). Borrados los " to " %). Deleted the oldest ",

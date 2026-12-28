@@ -646,4 +646,9 @@
     <string name="export_empty_removed">No se pudo escribir la exportación. Se ha borrado el archivo vacío.</string>
     <!-- 3.2.0 (#44) -->
     <string name="score_group_note">Varias reglas falladas describen un mismo hecho (mismo grupo): la puntuación solo resta la mayor de cada grupo.</string>
+    <!-- 3.2.0 (#61) -->
+    <string name="notif_legacy_call_title">ICdetection: 2G/3G durante una llamada</string>
+    <string name="notif_legacy_call_body">El teléfono ha pasado a una red 2G/3G durante una llamada de voz. Sin VoLTE ocurre en todas las llamadas; no es un ataque confirmado. Recibirás un aviso completo si el teléfono sigue en 2G/3G después de colgar.</string>
+    <string name="notif_legacy_after_call_title">ICdetection: sigue en 2G/3G tras la llamada</string>
+    <string name="notif_legacy_after_call_body">La llamada terminó hace más de un minuto y el teléfono sigue en una red 2G/3G. Puede deberse a poca cobertura 4G/5G; no es un ataque confirmado. Usa los ajustes de modo avión si quieres salir de la red.</string>
 </resources>

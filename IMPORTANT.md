@@ -4,9 +4,9 @@
 >
 > | | |
 > |---|---|
-> | **Campaign build** | 3.1.x from GitHub Releases or F-Droid: 3.1.0 (version code 40) up to 3.1.8 (48); each installs over the previous one. Up to 3.1.7 none changes a rule; 3.1.8 is a dataset cut for H1, H15 and multi-signal episodes ([below](#dataset-cuts-during-the-campaign)) |
-> | **Day 1** | A full reinstall of 3.1.x, with a fresh database |
-> | **Database schema** | 26 |
+> | **Campaign build** | **3.2.0** (version code 49) from GitHub Releases or F-Droid. It installs over any 3.1.x, and rows from 3.2.0 on (`AppVersion`) are a **new stage** of the data: 3.2.0 changes the score, H3, H11, H13, H14, H15 and the stored positions ([below](#dataset-cuts-during-the-campaign)). Earlier: 3.1.0 (40) up to 3.1.8 (48) |
+> | **Day 1** | A full reinstall of 3.1.x, with a fresh database. No reinstall for 3.2.0 |
+> | **Database schema** | 27 (26 up to 3.1.8) |
 > | **Duration** | Approximately three months |
 > | **Previous stages** | 3.0.0, schema 25 (closed by 3.1.0; see [below](#previous-stage-300)); v2.10.x, dataset baseline v2.10.5, schema 19 (closed; see [below](#previous-stage-the-v210x-campaign)) |
 >
@@ -77,6 +77,13 @@ reached `3/3`. 3.1.8 corrects the three; no reinstall is needed. Rows from 3.1.8
 are not comparable with earlier rows for H1, H15, the score and anomaly confidence where those rules
 were involved, or episode alarms ([Status.md](Status.md#dataset-cuts-in-318)).
 
+**3.2.0: a new stage, without a reinstall.** 3.2.0 fixes the two causes of false alarms found in
+the first weeks of the campaign (one bogus GPS fix, #54; the mixed reading after a cell change,
+#51) and changes how the score is built (#44). Too many rules change for a cut per rule to leave
+comparable data: treat rows up to 3.1.8 and rows from 3.2.0 on as two stages. The history is kept
+and migrated in place; rows written before 3.2.0 that show either artefact are marked, not deleted
+([Status.md](Status.md#dataset-cuts-in-320)).
+
 Every later fix that changes how a rule is evaluated will be listed in [CHANGELOG.md](CHANGELOG.md)
 and [Status.md](Status.md) as a cut for that rule. Each row records the app version and build commit
 that observed it (`AppVersion`), so cuts can be applied per row.
@@ -93,7 +100,7 @@ would mix data recorded with both methods in one database.
 > 1. Export anything you want to keep: the history CSV and forensic cases (*History*), and, if you
 >    like, a backup (*Settings → Backup*) as an archive of the 3.0.0 data.
 > 2. Uninstall ICdetection.
-> 3. Install the latest 3.1.x (3.1.8) from GitHub Releases or F-Droid.
+> 3. Install the latest version (3.2.0) from GitHub Releases or F-Droid.
 > 4. On the first start, choose **Start from scratch**. Restoring a 3.0.0 backup would bring the old
 >    dataset back.
 

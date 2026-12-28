@@ -12,7 +12,7 @@ import java.io.File
  * versión actualiza a la anterior.
  *
  * Las betas de la 3.0 usaron el versionCode 39, el siguiente a la 2.10.10 (38), y la 3.0.0 lo
- * conservó. 3.1.0 es el 40, 3.1.1 el 41, 3.1.2 el 42, 3.1.3 el 43, 3.1.4 el 44, 3.1.5 el 45, 3.1.6 el 46, 3.1.7 el 47 y 3.1.8 el 48. Las notas de la tienda (F-Droid) van por versionCode: la nota del
+ * conservó. 3.1.0 es el 40, 3.1.1 el 41, 3.1.2 el 42, 3.1.3 el 43, 3.1.4 el 44, 3.1.5 el 45, 3.1.6 el 46, 3.1.7 el 47, 3.1.8 el 48 y 3.2.0 el 49. Las notas de la tienda (F-Droid) van por versionCode: la nota del
  * código actual tiene que existir y ninguna puede ir por delante de él.
  */
 class AppIdentityTest {
@@ -46,9 +46,10 @@ class AppIdentityTest {
         assertFalse("sin guardas muertas de API 31", controller.contains("VERSION_CODES.S"))
     }
 
-    @Test fun `3_1_8 follows 3_1_7 and no store note is ahead of it`() {
+    @Test fun `3_2_0 follows 3_1_8 and no store note is ahead of it`() {
         val code = Regex("versionCode = (\\d+)").find(gradle())!!.groupValues[1].toInt()
-        assertEquals(48, code)
+        assertEquals(49, code)
+        assertTrue(gradle().contains("versionName = \"3.2.0\""))
         val fastlane = listOf(File("fastlane"), File("../fastlane")).first { it.isDirectory }
         for (locale in listOf("en-US", "es-ES")) {
             val dir = File(fastlane, "metadata/android/$locale/changelogs")

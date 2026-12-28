@@ -254,8 +254,24 @@ Disturb): the very-strong-signal warning (at most once a minute).
 **Settings → 2G/3G network alerts** chooses what happens when the phone starts using a 2G or 3G
 network: **Off**, **Notification only** (default, silent) or **Notification and sound** (only if you
 choose it). Using 2G/3G is not a confirmed attack: it also happens with weak 4G/5G coverage or during
-calls without VoLTE, and it does not change the score, rules or alarms. There is no automatic
-exception during calls.
+calls without VoLTE, and it does not change the score, rules or alarms.
+
+**Voice calls (from 3.2.0).** Without VoLTE, every call moves the phone from 4G/5G to 3G or 2G for
+its duration (*circuit-switched fallback*), so the alert used to fire on every call. It is not
+hidden, because a forced downgrade during a call is also a moment an attacker could use; it changes
+form:
+
+- An episode that **starts during a call** (ringing or in progress) gives a quiet notification,
+  *2G/3G during a call*, with no sound even in *Notification and sound* mode. On an incoming call
+  the network falls back a few seconds before the phone rings: the first notice is then replaced
+  by the quiet one.
+- If the phone is **still on 2G/3G one minute after the call ends**, you get the full alert,
+  *still on 2G/3G after the call*, as for any episode.
+- The app reads only whether a call is active, never a number, with the phone permission it
+  already has. If Android does not tell it, everything behaves as before 3.2.0.
+
+On a phone with *Allow 2G* turned off, or without a 2G radio, a 2G alert can never appear because
+the downgrade itself cannot happen.
 
 The alert is given **once per episode**. An episode starts with the first 2G/3G reading (marked as a
 *change from 4G/5G* when the previous reading was 4G/5G) and stays open while the phone keeps using
@@ -461,6 +477,16 @@ whole: a route is an aggregate without the time of each handover, so an episode 
 to one specific transition. Different sites are listed apart; episodes without a stored site appear as
 *No associated site*; with no match the detail says *No associated Stable-Site context*.
 
+**Changes in 3.2.0.** A cell that is another sector of a base station already established at the
+site (same operator, tracking area and eNodeB) does not count as new there, provided the cell
+itself has clean history on three earlier days; the reason stored is
+`SIBLING_SECTOR_KNOWN_AT_SITE`. The only trigger in the first weeks of field data was such a
+sector. An episode that starts without a fix of 50 m or better can still give its silent notice if,
+within 5 minutes and with the episode open, a precise fix inside the error circle of the starting
+fix confirms the mature site. The phone counts as moving only when two fixes in a row say so (by
+speed or by distance), and one outlier fix no longer prevents it from counting as static.
+Stable-Site remains in shadow: it never changes the score, the confidence or the alarms.
+
 ### Local profile (shadow mode, experimental)
 
 The local profile learns how the serving signal of each cell usually looks **on this phone** and
@@ -603,13 +629,37 @@ becomes available, and later to `FAIL` if a new measurement becomes inconsistent
 **Continuity.** Confirmation counts consecutive observations of the same cell. It starts again — and
 the terminal says why — after:
 
-- a **signal loss** (empty cell list, abstention, airplane mode): *"Continuity interrupted by signal
-  loss"*;
+- a **signal loss** (empty cell list, abstention, airplane mode, or the phone's location turned
+  off): *"Continuity interrupted by signal loss"*;
 - a **gap of more than 2 minutes without readings**, even when no loss was reported (for example in
   deep sleep): *"Continuity interrupted by a gap without readings"*.
 
 After either, the `1/3`, `2/3` phases, H1's isolation streak and H14's previous band start from
 scratch. A normal handover or the refresh button does not interrupt anything.
+
+**Why there are no cells (from 3.2.0).** When Android delivers no cells the app says which of
+these it is, on the main screen and in the notification: *Airplane mode*, *Location is off*,
+*no precise location* (permission or setting) or *no signal*. With the phone's location off
+Android gives an app no cell at all, so **nothing is recorded** until it is turned on again; the
+notice has a button to the location settings, and the terminal notes how long the gap lasted.
+Until 3.1.8 all of them read *no signal / airplane mode*.
+
+**Stopping (from 3.2.0).** The **Stop** button, in the app and in the notification, stops
+collection at once and it stays stopped, also if you open the app again, until you press
+**Resume**. After an app update a notification offers to resume, because Android stops the service
+when it replaces the app.
+
+**The first reading after a cell change (from 3.2.0).** Some modems deliver the first reading of a
+new cell with the new Cell ID but the PCI, channel and power of the cell just left; the next
+reading, a few seconds later, is correct. Judged as it came, that reading looked like a cell
+alternating identities (H15), a power far above its history (H13) or a changed identity (local
+confidence). Now H13, H14 and H15 show `N/A` for a reading whose PCI or channel differ from the
+previous reading's until a second reading repeats them (`handover_sin_asentar` after a cell change,
+`rf_sin_asentar` on the same cell), unless that channel and PCI are already known for the cell. If
+no two readings agree within three readings or 30 s, the rules run again on what there is. The
+row is still written, marked so that it is not used as radio history (`rf_settled`, database
+schema 27), and a second row follows when the reading settles. On upgrading, rows of earlier
+versions that show the same pattern are marked the same way; nothing is deleted.
 
 **Results always belong to their reading.** The time, GPS position and service state of each history
 row are those of the moment the reading arrived, not of the moment the analysis finished. If the
@@ -697,6 +747,25 @@ of them ever changed the score.
 The score is a decision aid, not a measured probability that an IMSI catcher exists. The engine
 combines available evidence, limits double-counting between related signals and considers the
 cell's historical reputation. Missing evidence stays unavailable instead of becoming suspicious.
+
+**One penalty per kind of evidence (from 3.2.0).** Every cycle starts at 100. Rules that describe
+the same physical fact form a group, and only the largest penalty of each group is subtracted:
+
+| Group | Rules | Most it can subtract |
+|---|---|---|
+| RF dominance | H1, H2, H6, H7, H13, H14 | 25 |
+| Mobility | H10, H11, H15, H16 | 30 |
+| Weak identity | H4, H5 | 20 |
+| Independent | H3 | 30 |
+
+Until 3.1.8 every failed rule was subtracted on its own, so a strong cell whose neighbours look
+dead lost 45 points (H2 and H7) for one fact and raised an alarm; a festival antenna does that.
+Now it scores 75, is shown in amber with both reasons, and does not alarm. No rule and no group can
+take the score below 70 alone: **an alarm by score needs two different kinds of evidence**. H11,
+which could subtract up to 65 on its own, is capped at 30. When two rules of one group fail, the
+rule list says so under the evaluation count. The anomaly confidence already used these groups and
+does not change. Scores from 3.2.0 are not comparable with earlier ones where two rules of a group
+failed together.
 
 ---
 
@@ -847,7 +916,13 @@ MCC mismatch with the SIM (H3) and RF identity instability (H15). Alone, each le
 boundary, so neither starts the phases by itself; they count only together with another failure or
 through a multi-signal episode. This is a design decision that has not been validated yet, not a
 property shown to be desirable: whether H3 or H15 alone should be enough will be reviewed with field
-data.
+data. From 3.2.0 the same holds for every rule and every group of rules (section 4, *Threat
+score*): none crosses the threshold alone.
+
+**A suspicion that rests only on the position (from 3.2.0).** When the only failed rules are H11
+and/or H16, each of the three cycles needs a **new GPS fix**. Reading the same fix again neither
+advances nor breaks the count, and the app asks for a fresh fix meanwhile. Before, one bogus fix
+read in three cycles completed `3/3` by itself.
 
 ICdetection does not confirm a threat from one suspicious cycle:
 
@@ -940,6 +1015,13 @@ network code from the service state when the cell does not report one; codes are
 | Different MCC, no roaming, a neighbour shares the serving MCC | `N/A` (`H3(frontera)`): a foreign network coherent with its surroundings, typical of a border |
 | Different MCC, no roaming, no neighbour shares it | **Failed**: a foreign network on its own. The row stores both codes, e.g. `Inconsistencia MCC: servidora 208 ≠ SIM 214, …` |
 | No service state, no SIM MCC or no serving MCC | `N/A` (`H3(sin_servicestate)`, `H3(sin_sim)`, `H3(sin_mcc_servidora)`) |
+| From 3.2.0: the serving MCC is a test, private or unallocated code (001, 999, 000, 002–199, 800–899) and the SIM's is another | **Failed**, whatever Android says about roaming and whatever the neighbours announce: `Inconsistencia MCC: servidora 001 es un código de pruebas o no asignado (SIM 226)` |
+
+**Test networks.** 001-01 is the test network code, and the default of the open-source base stations
+an IMSI catcher is usually built from. No SIM can roam onto it, so the roaming and border exits do
+not apply. Before 3.2.0 such a network was `H3(roaming)` whenever Android declared roaming, which is
+what it does on a registration with another country code. A SIM that is itself 001-01 (a lab) still
+passes. The 9xx block is left alone except 999: 901 is the shared code of international networks.
 
 **Limitation near borders.** Recognising a border needs at least one neighbour that reports its MCC,
 and most modems do not report neighbour identities. If your operator has a foreign partner network
@@ -1027,6 +1109,15 @@ of this kind cannot tell a large cell seen for the first time at a second legiti
 cell appearing where it should not: there most earlier rows are far, H11 fails, and that row is not
 learned. That is by design, not a sampling issue.
 
+**GPS jumps (from 3.2.0).** A fix more than 2 km from the last accepted one is not used on its own
+unless that one is at most 2 minutes old: it waits for a second, different fix that agrees with it.
+A jump of more than 25 km with no cell change in between needs three fixes over 30 seconds. And H11
+does not use a position that rests on a single fix with nothing to compare it with (the first after
+installing or after clearing the history): `N/A`, stored as `H11(fix_sin_confirmar)`. A real trip
+gets its coordinates one fix later. On upgrading, positions stored by earlier versions that sit far
+from the located rows before and after them, on a cell the phone knows at the place it left, lose
+their coordinates; the rows stay.
+
 H11 uses the current position only if the GPS fix is 60 s old or less, measured on the monotonic
 clock. With an older fix, or one of unknown age, H11 is `N/A` (stored as `H11(fix_viejo)`): in a
 moving vehicle an old position can be kilometres from where the cell is seen. From 3.1.0 the fix also
@@ -1040,8 +1131,12 @@ change; they are always `N/A`, never subtract points and never count as evidence
 
 **Cell churn (H17, shadow mode from 3.1.0).** Over the last 15 minutes, how many distinct full serving
 identities (MCC, MNC, area, Cell ID and technology) served the phone and how many serving changes
-there were, with the phone's motion: `MOVING` or `STILL` from the speed of a GPS fix no older than
-60 s, `UNKNOWN` otherwise. A handover is the same as for H10, so an unknown field or an unreadable
+there were, with the phone's motion. From 3.2.0 the motion comes from how far the phone went in
+those 15 minutes, using fixes of 100 m or better: `MOVING` above 300 m, `STILL` when it stayed
+within that with fixes over at least half the window and one in the last 5 minutes, `UNKNOWN`
+otherwise (expected indoors, where most fixes are worse than 100 m). One bad fix does not change
+the state. Until 3.1.8 it was the speed of one GPS fix, so a stop at a traffic light counted as
+still; `ChurnMotion` values before and after 3.2.0 are not comparable. A handover is the same as for H10, so an unknown field or an unreadable
 Cell ID is not a change. The count starts again after a service loss or a gap of more than 2 minutes.
 Many cells and changes are normal on the move; while still, they could be a transmitter pulling
 the phone back and forth. The values are stored in every row (`ChurnCells15m`, `ChurnChanges15m`,
@@ -1111,11 +1206,14 @@ forensic case, discards pending writes and in-flight verifications, and restarts
 episode tracking from a clean state.
 
 Retention and the forensic-sample cap run when monitoring starts and then about once every 24 hours.
-Retention uses the phone's clock, so it first checks that the clock is plausible: it is skipped,
-and the terminal says why, when its cutoff is later than the newest stored observation or when it
-would delete more than 25 % of the history (from 200 rows on). A normal daily run deletes about
-1 %. After a pause of more than about 30 days the prune waits until new rows bring that share
-down, so nothing is lost if the phone starts with its date set forward.
+Retention uses the phone's clock, so it first checks that the clock is plausible. It is skipped,
+and the terminal says why, when its cutoff is later than the newest stored observation. When it
+would delete more than 25 % of the history (from 200 rows on), from 3.2.0 it deletes only the
+oldest 5 % in that run and says so, and continues in the following runs. A normal daily run deletes
+about 1 %. After a pause of more than about 30 days the prune therefore catches up over some days
+(up to about a month after a very long pause), and a phone that starts with its date set forward
+loses at most that oldest 5 %. Until 3.1.8 the prune was skipped in that case and, with a long
+history, never ran again.
 The History screen loads the 2,000 most recent rows to keep memory bounded; **EXPORT CSV** still
 streams the complete retained database. Export important information before clearing app data or
 uninstalling.
@@ -1187,6 +1285,7 @@ ICD-YYYY-MM-DD-NNNN.zip
 ├── trust_site.csv
 ├── capabilities.json
 ├── terminal.log
+├── terminal_en.log
 └── SHA256SUMS.txt
 ```
 
@@ -1199,7 +1298,17 @@ ICD-YYYY-MM-DD-NNNN.zip
 | `trust_site.csv` | Local cell confidence (state, percentage, contradictions) and the Stable-Site decision by cycle |
 | `capabilities.json` | Data the device could and could not provide |
 | `terminal.log` | Terminal lines around the case, in order; repeated lines are separate events |
+| `terminal_en.log` | From 3.2.0: the same lines, one for one, in English |
 | `SHA256SUMS.txt` | SHA-256 digests to detect later modification |
+
+**English text (from 3.2.0).** The app writes reasons, explanations and terminal lines in Spanish,
+and that original is what the export keeps: it is the evidence, and its hash is in
+`SHA256SUMS.txt`. Next to it, never instead of it, the export adds `terminal_en.log`, the columns
+`name_en` and `explanation_en` at the end of `heuristics.csv`, and `reason_en` and
+`data_quality_reason_en` at the end of `timeline.csv`. Existing files and columns keep their names
+and order. The English text is the same phrase-by-phrase translation the screen uses, a convenience
+for the reader. Rule codes in parentheses (`H1(sin_vecinas_modem)`, `H13(handover_sin_asentar)`)
+are data and are the same in every language. The history CSV is unchanged.
 
 In `cells.csv`, `role` is `SERVING` (the analysed cell), `SECONDARY` (an entry the modem declared
 `SECONDARY_SERVING` in the stored sample, such as the NR leg of 5G NSA) or `NEIGHBOR` (any other

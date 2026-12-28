@@ -22,6 +22,11 @@ internal class SecurityAlertController(
     private val strongSignalThreshold: () -> Float,
     private val legacyAlertMode: () -> LegacyNetworkAlertMode,
     /**
+     * 3.2.0 (#61) — ¿Hay una llamada sonando o en curso? null = no se sabe (sin permiso, error):
+     * entonces todo se comporta como antes de 3.2.0, nunca más silencioso.
+     */
+    private val callActive: () -> Boolean? = { null },
+    /**
      * Reloj monotónico para las dos duraciones de esta clase (enfriamiento del tono de señal fuerte
      * y cierre de episodios 2G/3G). Un cambio de hora civil no debe alargarlas ni acortarlas.
      */
@@ -34,6 +39,9 @@ internal class SecurityAlertController(
     // 3.0 — Mismo reloj monotónico que el resto de duraciones de esta clase.
     private val alarmEpisodes = AlarmEpisodeGate(clock = nowMs)
     private val legacyEpisodes = LegacyNetworkEpisodeGate()
+    // 3.2.0 (#61) — Etiqueta del episodio 2G/3G respecto a una llamada de voz (LegacyNetworkCallLabel).
+    private val legacyCalls = com.alexisgordr.icdetector.core.LegacyNetworkCallLabel()
+    private var legacyEpisodeKind = LegacyNetworkEpisodeGate.Trigger.USE
     private var pingPongLogged = false
 
     fun resetAlarmEpisode() {
@@ -82,10 +90,23 @@ internal class SecurityAlertController(
 
         // 3.0 — Red 2G/3G: una sola ruta, un aviso por episodio continuo y según la preferencia.
         // El cambio 4G/5G → 2G/3G es solo el tipo de episodio, no una ruta con su propio tono.
-        legacyEpisodes.observe(network, previousNetworkType, nowMs())?.let { kind ->
+        // 3.2.0 (#61) — Si coincide con una llamada no se oculta: cambia de forma (LegacyNetworkCallLabel).
+        val legacyNow = nowMs()
+        val opened = legacyEpisodes.observe(network, previousNetworkType, legacyNow)
+        if (opened != null) legacyEpisodeKind = opened
+        val legacyCallState = if (opened != null || legacyEpisodes.open) callActive() else null
+        when (legacyCalls.observe(opened, legacyEpisodes.open, com.alexisgordr.icdetector.core.LegacyNetwork.isLegacy(network), legacyCallState, legacyNow)) {
             // previousDbm es la última potencia observada antes de esta lectura (null tras una
             // interrupción); LegacyNetworkProtection la valida y la muestra solo como contexto.
-            legacyProtection.onEpisodeStart(kind, legacyAlertMode(), previousDbm)
+            com.alexisgordr.icdetector.core.LegacyNetworkCallLabel.Notice.NORMAL ->
+                legacyProtection.onEpisodeStart(legacyEpisodeKind, legacyAlertMode(), previousDbm)
+            com.alexisgordr.icdetector.core.LegacyNetworkCallLabel.Notice.DURING_CALL ->
+                legacyProtection.onEpisodeDuringCall(legacyEpisodeKind, legacyAlertMode(), previousDbm, relabelled = false)
+            com.alexisgordr.icdetector.core.LegacyNetworkCallLabel.Notice.CALL_STARTED_AFTER ->
+                legacyProtection.onEpisodeDuringCall(legacyEpisodeKind, legacyAlertMode(), previousDbm, relabelled = true)
+            com.alexisgordr.icdetector.core.LegacyNetworkCallLabel.Notice.PERSISTS_AFTER_CALL ->
+                legacyProtection.onPersistsAfterCall(legacyEpisodeKind, legacyAlertMode())
+            null -> Unit
         }
 
         if (cell.isSuspicious) {

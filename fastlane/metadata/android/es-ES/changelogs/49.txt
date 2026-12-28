@@ -1,0 +1,7 @@
+3.2.0 — nueva etapa de datos; se instala sobre cualquier 3.1.x y conserva los datos.
+
+- Menos falsas alarmas: un fix GPS malo o la primera lectura tras cambiar de celda ya no cuentan (#54, #51).
+- Puntuación: las reglas del mismo hecho cuentan una vez (#44).
+- Detener funciona; «Ubicación apagada» se avisa; sin exportaciones vacías (#62, #63, #64).
+- Caso forense también en inglés (#58). Aviso 2G/3G discreto en llamadas (#61).
+- Redes de pruebas (001-01): falla H3 (#59).

@@ -639,4 +639,9 @@
     <string name="export_empty_removed">The export could not be written. The empty file was removed.</string>
     <!-- 3.2.0 (#44) -->
     <string name="score_group_note">Several failed rules describe the same fact (same group): only the largest of each group is subtracted from the score.</string>
+    <!-- 3.2.0 (#61) -->
+    <string name="notif_legacy_call_title">ICdetection: 2G/3G during a call</string>
+    <string name="notif_legacy_call_body">Your phone moved to a 2G/3G network during a voice call. Without VoLTE this happens on every call; it is not a confirmed attack. You will get a full alert if the phone stays on 2G/3G after the call ends.</string>
+    <string name="notif_legacy_after_call_title">ICdetection: still on 2G/3G after the call</string>
+    <string name="notif_legacy_after_call_body">The call ended more than a minute ago and your phone is still on a 2G/3G network. This can happen with weak 4G/5G coverage; it is not a confirmed attack. Use Airplane mode settings if you want to leave the network.</string>
 </resources>

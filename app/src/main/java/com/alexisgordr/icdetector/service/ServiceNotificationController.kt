@@ -142,11 +142,16 @@ internal class ServiceNotificationController(
      * [silent]: «Solo notificación» (predeterminado). Si no es silenciosa, suena lo que diga el canal
      * [LEGACY_CHANNEL_ID] y Android (volumen, No molestar): no hay ningún tono aparte.
      */
+    /** 3.2.0 (#61) — Ver core/LegacyNetworkCallLabel. */
+    enum class LegacyCallContext { NONE, DURING_CALL, AFTER_CALL }
+
     fun showLegacyNetworkNotice(
         kind: com.alexisgordr.icdetector.core.LegacyNetworkEpisodeGate.Trigger,
         silent: Boolean,
         /** Ya validada (LegacyNetwork.previousSignalDbm); null = «señal previa desconocida». */
-        previousDbm: Int?
+        previousDbm: Int?,
+        /** 3.2.0 (#61) — Relación del episodio con una llamada de voz; cambia el título y el texto. */
+        call: LegacyCallContext = LegacyCallContext.NONE
     ) {
         val settings = PendingIntent.getActivity(
             context,
@@ -155,12 +160,20 @@ internal class ServiceNotificationController(
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val title = context.getString(
-            if (kind == com.alexisgordr.icdetector.core.LegacyNetworkEpisodeGate.Trigger.CHANGE_FROM_MODERN) R.string.notif_legacy_change_title
-            else R.string.notif_legacy_network_title
+            when {
+                call == LegacyCallContext.DURING_CALL -> R.string.notif_legacy_call_title
+                call == LegacyCallContext.AFTER_CALL -> R.string.notif_legacy_after_call_title
+                kind == com.alexisgordr.icdetector.core.LegacyNetworkEpisodeGate.Trigger.CHANGE_FROM_MODERN -> R.string.notif_legacy_change_title
+                else -> R.string.notif_legacy_network_title
+            }
         )
         val previous = previousDbm?.let { context.getString(R.string.notif_legacy_previous_signal, it) }
             ?: context.getString(R.string.notif_legacy_previous_unknown)
-        val body = context.getString(R.string.notif_legacy_network_body) + "\n" + previous
+        val body = when (call) {
+            LegacyCallContext.DURING_CALL -> context.getString(R.string.notif_legacy_call_body) + "\n" + previous
+            LegacyCallContext.AFTER_CALL -> context.getString(R.string.notif_legacy_after_call_body)
+            LegacyCallContext.NONE -> context.getString(R.string.notif_legacy_network_body) + "\n" + previous
+        }
         val notification = NotificationCompat.Builder(context, LEGACY_CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(body)

@@ -51,7 +51,7 @@ class ForensicExporterTest {
     @Test fun `contains every documented file in order`() {
         assertEquals(
             listOf("case.json", "timeline.csv", "cells.csv", "heuristics.csv", "trust_site.csv", "capabilities.json",
-                "terminal.log", "SHA256SUMS.txt"),
+                "terminal.log", "terminal_en.log", "SHA256SUMS.txt"),
             files.keys.toList()
         )
     }
@@ -134,6 +134,29 @@ class ForensicExporterTest {
         assertEquals("true", table("cells.csv")["csg_indicator"])
         assertEquals("NR:632448:12", table("cells.csv")["secondary_carriers"])
         assertEquals(1, JSONObject(out.getValue("case.json").decodeToString()).getInt("sampleSchemaVersion"))
+    }
+
+    /** 3.2.0 (#58) — English next to the original: new columns at the end, a new file, nothing moved. */
+    @Test fun `english text is added at the end and the original columns are byte for byte the same`() {
+        fun lines(name: String) = files.getValue(name).decodeToString().trimEnd().lines()
+        val timeline = lines("timeline.csv")
+        assertEquals("timestamp_utc,elapsed_ms,event,phase,score,anomaly_confidence,cell_identity,verified,latency_state,gps_lat,gps_lon,gps_accuracy_m,reason," +
+            "required_phases,data_quality_reason,heuristics,reason_en,data_quality_reason_en", timeline.first())
+        val firstRow = timeline[1].split("\",\"").map { it.trim('"') }
+        assertEquals(18, firstRow.size)
+        assertEquals("Salto potencia", firstRow[12])
+        assertEquals("Signal-power jump", firstRow[16])
+        assertEquals("", firstRow[17])
+        val heuristics = lines("heuristics.csv")
+        assertEquals("timestamp_utc,heuristic_id,name,status,explanation,name_en,explanation_en", heuristics.first())
+        val rule = heuristics[1].split("\",\"").map { it.trim('"') }
+        assertEquals("Salto de potencia", rule[2])
+        assertEquals(com.alexisgordr.icdetector.core.ExportEnglish.of("Salto de potencia"), rule[5])
+        // terminal_en.log: same number of lines, same order; terminal.log untouched.
+        assertEquals(listOf("línea A", "línea B", "línea C"), lines("terminal.log"))
+        assertEquals(3, lines("terminal_en.log").size)
+        // And it is hashed like every other file.
+        assertTrue(files.getValue("SHA256SUMS.txt").decodeToString().lines().any { it.endsWith("  terminal_en.log") })
     }
 
     @Test fun `checksums match every other file`() {

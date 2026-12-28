@@ -710,7 +710,7 @@ fun SecurityScorePanel(active: CellData, dbmHistory: List<Int>, geoHistory: List
                     Text(stringResource(R.string.security_audit), color = Color(0xFF666666), fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     if (auditStatus.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
-                        Text(if (englishUi) stringResource(R.string.audit_updated) else auditStatus, color = Color(0xFF00FF00), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                        Text(if (englishUi) englishOrFallback(auditStatus, stringResource(R.string.audit_updated)) else auditStatus, color = Color(0xFF00FF00), fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                     }
 
                     // Fase estructurada: ya no depende de analizar un texto de presentación.
@@ -730,7 +730,10 @@ fun SecurityScorePanel(active: CellData, dbmHistory: List<Int>, geoHistory: List
                         // en gris, como observación, nunca como amenaza: informar sin alarmar.
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            if (englishUi) stringResource(R.string.audit_updated) else streakText.removePrefix(SUBTHRESHOLD_PREFIX).trim(),
+                            // 3.2.0 — En inglés se mostraba siempre «actualizado»: el motivo solo se veía en castellano.
+                            streakText.removePrefix(SUBTHRESHOLD_PREFIX).trim().let { reason ->
+                                if (englishUi) englishOrFallback(reason, stringResource(R.string.audit_updated)) else reason
+                            },
                             color = Color(0xFF777777),
                             fontSize = 9.sp,
                             fontFamily = FontFamily.Monospace,

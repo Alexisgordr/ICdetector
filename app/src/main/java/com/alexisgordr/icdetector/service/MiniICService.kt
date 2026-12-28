@@ -543,7 +543,8 @@ class MiniICService : Service() {
             },
             strongSignalEnabled = { isStrongSignalAlarmEnabled },
             strongSignalThreshold = { alarmThreshold },
-            legacyAlertMode = { legacyNetworkAlertMode }
+            legacyAlertMode = { legacyNetworkAlertMode },
+            callActive = ::callActiveOrNull
         )
         telemetryHistory = TelemetryHistoryController(_dbmHistory, _rsrqHistory, _geoHistory)
 
@@ -2088,6 +2089,18 @@ class MiniICService : Service() {
         longitude = longitude,
         accuracyM = if (hasAccuracy()) accuracy else null
     )
+
+    /**
+     * 3.2.0 (#61) — ¿Hay una llamada sonando o en curso? Solo el estado, nunca un número. Usa el
+     * permiso READ_PHONE_STATE que la app ya tiene; si falta o falla, null (no se sabe) y el aviso
+     * 2G/3G se comporta como siempre. Se consulta solo mientras hay un episodio 2G/3G abierto.
+     */
+    private fun callActiveOrNull(): Boolean? = try {
+        val telephony = getSystemService(TELEPHONY_SERVICE) as android.telephony.TelephonyManager
+        com.alexisgordr.icdetector.core.LegacyNetworkCallLabel.callActive(telephony.callStateForSubscription)
+    } catch (_: Exception) {
+        null
+    }
 
     private fun observeMotionFix(location: Location) {
         // 3.2.0 (#52) — El mismo fix alimenta el movimiento de H17 (ventana de 15 min, precisión de 100 m o mejor).

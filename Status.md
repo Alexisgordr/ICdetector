@@ -8,9 +8,10 @@ The current state of the project in one page. What changed in each release is in
 
 | | Version | Version code | DB schema | Where |
 |---|---|---|---|---|
-| **Stable release** | 3.1.8 | 48 | 26 | GitHub Releases and F-Droid ([docs/3.1.8-progress.md](docs/3.1.8-progress.md)) |
-| **Previous stable release** | 3.1.7 | 47 | 26 | GitHub Releases and F-Droid; 3.1.8 installs over it |
-| **Field campaign** | 3.1.x | 40–48 | 26 | Day 1 = a full reinstall of 3.1.x, with a fresh database ([IMPORTANT.md](IMPORTANT.md)) |
+| **Stable release** | 3.2.0 | 49 | 27 | GitHub Releases and F-Droid ([docs/3.2.0-progress.md](docs/3.2.0-progress.md)) |
+| **Previous stable release** | 3.1.8 | 48 | 26 | GitHub Releases and F-Droid; 3.2.0 installs over it |
+| **Field campaign** | 3.2.0 | 49 | 27 | A new stage of the data from 3.2.0 on (`AppVersion`), without a reinstall ([IMPORTANT.md](IMPORTANT.md)) |
+| **Previous campaign stage** | 3.1.x | 40–48 | 26 | Day 1 = a full reinstall of 3.1.x; closed by 3.2.0 |
 | **Previous campaign stage** | 3.0.0 | 39 | 25 | Closed by 3.1.0 |
 | **Last v2.10.x release** | v2.10.10 | 38 | 19 | GitHub Releases |
 | **Earlier campaign stage** | v2.10.5 | 33 | 19 | Baseline of the v2.10.x stage, closed |
@@ -23,6 +24,15 @@ The current state of the project in one page. What changed in each release is in
   its store listing comes from `fastlane/` at that commit.
 - **3.0 needs a clean install** from v2.10.x (export, uninstall, install), and so does **3.1.0** from
   3.0.0 (below).
+- **Version code 49** is 3.2.0: every open issue that could be fixed without new field data, plus
+  the findings of a full code review. One bogus GPS fix can no longer raise an alarm (#54); the
+  first reading after a cell change is not judged until it settles (#51, schema 27); the score
+  counts one penalty per evidence group and no group alarms alone (#44); H3 fails on test networks
+  (#59); motion comes from displacement (#52); Stable-Site ignores sibling sectors (#55); *Stop*,
+  exports and *Location off* behave as they say (#62, #63, #64); forensic exports in English (#58);
+  quiet 2G/3G notice during calls (#61). **Dataset cut** for the score and most rules
+  ([below](#dataset-cuts-in-320)). Still open: H17 calibration (#53) and adaptive thresholds (#57),
+  which need field data from this version.
 - **Version code 48** is 3.1.8: false alarms caused by a modem (#51, Galaxy S22). H15 no longer
   counts carrier aggregation on one frequency or a PCI the modem gives to another sector of the same
   eNodeB; H1 is evaluated only once the modem is known to report neighbours; multi-signal episodes
@@ -146,8 +156,8 @@ Galaxy S22, Android 16, 226-10, 5G NSA); details in [docs/3.1.8-progress.md](doc
 
 ## Dataset cuts in 3.2.0
 
-3.2.0 is being built in phases on branch `3.2.0`; each phase that changes a rule adds its rows here
-with its commit. Rows record `AppVersion` (`3.2.0+<commit>`), so each cut can be applied per row.
+3.2.0 (version code 49, database schema 27) was built in seven phases; each row gives the commit
+of its phase. Rows record `AppVersion` (`3.2.0+<commit>`), so each cut can be applied per row.
 3.2.0 ends the data stage that started with 3.1.0: its rows are not comparable with 3.1.x for the
 areas below. Details in [docs/3.2.0-progress.md](docs/3.2.0-progress.md).
 
@@ -229,6 +239,25 @@ Run by CI on pull requests to `main`, on `main` and on release tags:
   WAL backups, a database from a newer version and the monitoring-stopped notice. The 25 → 26 step
   is tested with SQLite in the JVM (`SchemaV26MigrationTest`).
 - `tools/check_export.py` regression tests, SQL affinity and query-plan checks, `when` exhaustiveness.
+
+## Publishing 3.2.0
+
+Nothing of 3.2.0 was compiled with the Android toolchain while it was written: the engine and
+everything without Android dependencies was compiled and tested with a standalone Kotlin compiler
+(1,503 JVM tests), but the service, the activity, the screens, `CellDbHelper` and the exporters were
+only reviewed by hand. Before tagging:
+
+1. Build locally (`./gradlew assembleDebug testDebugUnitTest lintDebug`) and fix what the compiler
+   and the 22 test files that need Android report.
+2. Install the debug build over a copy of real 3.1.8 data and check the upgrade to schema 27 (the
+   terminal shows nothing on success; `Reparación del esquema 27 omitida` in logcat means a repair
+   was skipped). Then the manual checks listed at the end of each phase in
+   [docs/3.2.0-progress.md](docs/3.2.0-progress.md).
+3. Push the branch, let CI run the instrumented tests, then merge to `main`, tag `v3.2.0`, create
+   the GitHub release and attach the signed APK (`ICdetection-v3.2.0.apk`; signing stays local).
+   Store notes: `fastlane/metadata/android/*/changelogs/49.txt`.
+4. Close #44, #48, #51, #52, #54, #55, #56, #58, #59, #60, #61, #62, #63 and #64; update #47 (items
+   left: the structure refactors) and leave #53 and #57 open.
 
 ## Publishing 3.1.8
 

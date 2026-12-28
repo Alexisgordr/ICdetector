@@ -1,0 +1,7 @@
+3.2.0 — new data stage; installs over any 3.1.x and keeps its data.
+
+- Fewer false alarms: one bad GPS fix or the first reading after a cell change no longer counts (#54, #51).
+- Score: rules about the same fact count once; an alarm needs two kinds of evidence (#44).
+- Stop button works; "Location off" is said clearly; exports no longer empty (#62, #63, #64).
+- Forensic export also in English (#58). Quiet 2G/3G notice during calls (#61).
+- Test networks (001-01) fail H3 (#59).

@@ -42,6 +42,8 @@ object ForensicExporter {
     ): LinkedHashMap<String, ByteArray> {
         val parsed = samples.map { it to JSONObject(it.payloadJson) }
         val files = linkedMapOf<String, ByteArray>()
+        // 3.2.0 (#58) — Texto en inglés junto al original, nunca en su lugar (ver ExportEnglish).
+        val english = com.alexisgordr.icdetector.core.ExportEnglish
         val firstPayload = parsed.firstOrNull()?.second
 
         files["case.json"] = JSONObject().apply {
@@ -65,8 +67,9 @@ object ForensicExporter {
             // dato (H8) y estado de cada regla con sus motivos de abstención.
             // 3.1.0 — `latency_state` se conserva en su sitio, vacía en las muestras nuevas (sin sonda
             // de latencia); `verified` es siempre PENDING (sin verificación externa).
+            // 3.2.0 (#58) — `reason_en` y `data_quality_reason_en` al final: el texto original no se toca.
             appendLine("timestamp_utc,elapsed_ms,event,phase,score,anomaly_confidence,cell_identity,verified,latency_state,gps_lat,gps_lon,gps_accuracy_m,reason," +
-                "required_phases,data_quality_reason,heuristics")
+                "required_phases,data_quality_reason,heuristics,reason_en,data_quality_reason_en")
             parsed.forEach { (s, j) ->
                 val serving = j.getJSONObject("serving")
                 val gps = j.optJSONObject("gps")
@@ -74,7 +77,8 @@ object ForensicExporter {
                     j.optInt("score"), j.optDouble("anomalyConfidence"), serving.optString("identity"),
                     j.optString("verified"), j.optString("latencyState"), gps?.optDouble("lat"),
                     gps?.optDouble("lon"), gps?.optDouble("accuracyM"), j.optString("reason"),
-                    nullable(j, "requiredPhases"), nullable(j, "dataQualityReason"), j.optString("heuristics")
+                    nullable(j, "requiredPhases"), nullable(j, "dataQualityReason"), j.optString("heuristics"),
+                    english.of(j.optString("reason")), english.ofCell(nullable(j, "dataQualityReason"))
                 ).joinToString(",") { csv(it) })
             }
         }.toByteArray()
@@ -101,12 +105,14 @@ object ForensicExporter {
         }.toByteArray()
 
         files["heuristics.csv"] = buildString {
-            appendLine("timestamp_utc,heuristic_id,name,status,explanation")
+            // 3.2.0 (#58) — `name_en` y `explanation_en` al final.
+            appendLine("timestamp_utc,heuristic_id,name,status,explanation,name_en,explanation_en")
             parsed.forEach { (s, j) ->
                 val d = j.optJSONArray("diagnostics") ?: JSONArray()
                 for (i in 0 until d.length()) d.getJSONObject(i).let { x ->
                     appendLine(listOf(Instant.ofEpochMilli(s.wallTimeMs), x.optInt("id"), x.optString("name"),
-                        x.optString("status"), x.optString("explanation")).joinToString(",") { csv(it) })
+                        x.optString("status"), x.optString("explanation"),
+                        english.of(x.optString("name")), english.of(x.optString("explanation"))).joinToString(",") { csv(it) })
                 }
             }
         }.toByteArray()
@@ -141,12 +147,14 @@ object ForensicExporter {
         // Cada muestra guarda las últimas 40 líneas del terminal, así que muestras seguidas se solapan.
         // 3.0 (corte de campaña) — Se unen quitando solo el solapamiento (mergeLogWindows), no las
         // líneas repetidas: dos líneas iguales pueden ser dos eventos.
-        files["terminal.log"] = buildString {
-            mergeLogWindows(parsed.map { (_, j) ->
-                val logs = j.optJSONArray("logs") ?: JSONArray()
-                (0 until logs.length()).map { logs.optString(it) }
-            }).forEach { appendLine(it) }
-        }.toByteArray()
+        val terminalLines = mergeLogWindows(parsed.map { (_, j) ->
+            val logs = j.optJSONArray("logs") ?: JSONArray()
+            (0 until logs.length()).map { logs.optString(it) }
+        })
+        files["terminal.log"] = buildString { terminalLines.forEach { appendLine(it) } }.toByteArray()
+        // 3.2.0 (#58) — La misma lista, línea a línea, en inglés. Va antes de SHA256SUMS.txt, que
+        // resume todos los archivos anteriores: este también queda con su hash.
+        files["terminal_en.log"] = english.terminalLog(terminalLines).toByteArray()
 
         files["SHA256SUMS.txt"] = files.entries.joinToString("\n", postfix = "\n") { (name, bytes) ->
             "${sha256(bytes)}  $name"

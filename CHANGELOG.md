@@ -4,6 +4,107 @@ Every notable change to ICdetection, newest first. Releases inside the field-col
 fix bugs; a fix that changes how a rule is evaluated is marked as a **dataset cut** for that rule.
 Version numbers follow the app's `versionName`; the Android `versionCode` is given where it matters.
 
+## 3.2.0
+
+Version code 49, database schema 27. Every open issue that could be fixed without new field data,
+and the findings of a full code review. It installs over any 3.1.x and keeps its data; the history
+is migrated in place.
+
+**Dataset cut: a new stage.** 3.2.0 changes the score, H3, H11, H13, H14, H15, the motion of H17,
+Stable-Site and the stored positions. Rows from 3.2.0 on (`AppVersion`) are not comparable with
+3.1.x rows for those; treat them as a new stage ([Status.md](Status.md#dataset-cuts-in-320)). No
+reinstall is needed.
+
+### Fixed: false alarms
+
+- **One bogus GPS fix raised a confirmed alarm (#54).** Twice on the author's phone a single fix
+  105 km and 129 km away was accepted after a long time without GPS, H11 failed with up to 65
+  points, and the same fix read in three cycles completed `3/3`. Now a fix more than 2 km from the
+  last accepted one waits for a second, different, coherent fix (unless that last one is at most
+  2 minutes old); a jump of more than 25 km with no cell change needs three fixes over 30 s; H11
+  does not use a position with nothing to back it (`H11(fix_sin_confirmar)`); and a suspicion in
+  which only H11 and/or H16 failed advances only with a new fix.
+- **The first reading after a cell change could carry the previous cell's radio data (#51).**
+  Reported on a Galaxy S22 and confirmed on a Pixel 9a (29 observation cases, each one reading
+  long). H13, H14, H15 and the local-confidence comparison now wait for a second reading that
+  repeats the PCI and channel, unless the pair is already known for the cell
+  (`handover_sin_asentar`, `rf_sin_asentar`); after three readings or 30 s without two equal
+  readings the rules run again. Such rows are stored but not used as radio history (`rf_settled`,
+  schema 27). H13's power history is per channel.
+- **Rows already stored.** On upgrading, earlier rows with the mixed-reading pattern are marked as
+  not settled and the coordinates of bogus fixes are removed (166 rows and 7 positions in the
+  author's history). Nothing is deleted.
+
+### Changed: one decision model (#44)
+
+- **The score counts one penalty per evidence group** (RF dominance H1 H2 H6 H7 H13 H14; mobility
+  H10 H11 H15 H16; weak identity H4 H5; H3 adds on its own): the groups the anomaly confidence
+  already used. Before, every failed rule was subtracted, and two rules describing one fact could
+  alarm (H2 + H7 on a strong cell with dead neighbours).
+- **No rule and no group crosses the threshold alone.** H11 is capped at 30 points (it reached 65).
+  An alarm by score needs two different kinds of evidence. The two other paths to an alarm, which
+  already required that, are unchanged: an established cell whose PCI or channel changed together
+  with H11 or H16, and multi-signal episodes.
+- **Cost, stated plainly:** a transmitter that is only "strong with dead neighbours", with a
+  coherent identity, no longer alarms. It scores 75, shows in amber with its reasons, and alarms as
+  soon as a second kind of evidence appears. Two of the five scenarios of the adversarial bench
+  (dominant transmitter; forced band downgrade with a power pull) left that bench for this reason.
+  From an app without root that case cannot be told from a festival antenna.
+
+### Fixed: the app did not do what it said
+
+- **Stop did not stop (#62).** The notification's button, and the one in the app, now stop
+  collection at once and it stays stopped until *Resume*. After an app update a notification offers
+  to resume.
+- **Exports could be empty (#63).** With the activity recreated while the file picker was open
+  (rotation, "Don't keep activities"), the CSV, ZIP and backup exports wrote a 0-byte file with no
+  error. The pending export survives the recreation, an empty file is removed, and writing over an
+  existing larger file no longer leaves its old tail.
+- **Location off was shown as "no signal / airplane mode" (#64),** and the history stopped growing
+  with no notice. The app now says which it is, offers the location settings and logs the gap.
+- **MNC cut off on narrow screens (#60).** Cell ID, TAC, MCC/MNC and channel fit by compacting or
+  scaling instead of wrapping.
+- "observed (h)" read as hours of observation; it is the span between the first and the last
+  sighting, and says so (#48).
+- The app crashed if the service started while a restore was unfinished; tapping a notification
+  opened a second copy of the main screen; the map button sent a stored position to a website
+  without asking; *Delete history* left the last GPS fix stored; airplane mode flooded the terminal.
+
+### Added
+
+- **H3 on test networks (#59).** A serving country code no SIM can roam onto (001, 999, 000,
+  002–199, 800–899) fails H3 whatever the roaming flag and the neighbours say.
+- **Forensic export in English (#58):** `terminal_en.log`, and `name_en`, `explanation_en`,
+  `reason_en`, `data_quality_reason_en` as last columns. The Spanish original is untouched.
+- **2G/3G notice during voice calls (#61):** a quiet notice that says so, and the full one if the
+  phone is still on 2G/3G a minute after the call. Only the call state is read.
+- **Environment bench (#56):** 12 everyday environments that must never alarm and 5 exploratory
+  ones, run through the service's own decision chain; H14 is a pure rule with a named outcome.
+- In English, the main card shows the reason of a sub-threshold observation instead of a generic
+  label.
+
+### Changed: shadow features
+
+- **Motion for H17 comes from displacement over 15 minutes (#52),** not from one speed sample.
+- **Stable-Site (#55):** a sibling sector of a base station established at the site is not new
+  there; an episode that starts without a precise fix can still be notified by a late one; moving
+  needs two fixes in a row. Still silent.
+
+### Fixed: maintenance
+
+- After a pause of more than 30 days with a long history, the age-based prune was skipped for ever
+  and the database grew without bound. It now deletes the oldest 5 % per run until it catches up.
+- `site_cell_events` is kept one day instead of 14; a row stamped in the future no longer blocks
+  the coordinate back-fill of its cell; a wall clock set back no longer stops the periodic rows;
+  opening the database no longer starts a write transaction when there is nothing to sweep (#47).
+
+### Not in this release
+
+- **H17 calibration (#53)** and **adaptive thresholds (#57)** need field data collected with
+  3.2.0. H17 stays in shadow.
+- The structure refactors of #47 (rule objects, the service's cycle state, a database interface).
+- The history CSV is unchanged: no new columns.
+
 ## 3.1.8
 
 Version code 48, database schema 26 (unchanged). False alarms caused by a modem (#51, Samsung

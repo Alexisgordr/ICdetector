@@ -9,7 +9,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/Platform-Android%2012%2B-green.svg)
 ![Root Required](https://img.shields.io/badge/Root-Not%20Required-brightgreen.svg)
-[![Release](https://img.shields.io/badge/release-v3.1.8-brightgreen.svg)](https://github.com/Alexisgordr/ICdetector/releases/latest)
+[![Release](https://img.shields.io/badge/release-v3.2.0-brightgreen.svg)](https://github.com/Alexisgordr/ICdetector/releases/latest)
 [![Featured in Awesome Telco](https://img.shields.io/badge/Featured%20in-Awesome%20Telco-6f42c1.svg)](https://github.com/ravens/awesome-telco#imsi-catcher-detection)
 
 [<img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="80">](https://f-droid.org/packages/com.alexisgordr.icdetector/)
@@ -52,9 +52,22 @@
 > [!IMPORTANT]
 > **Project status**
 >
-> - **Stable — 3.1.8.** Published on [GitHub Releases](https://github.com/Alexisgordr/ICdetector/releases)
->   and [F-Droid](https://f-droid.org/packages/com.alexisgordr.icdetector/).
->   Fixes false alarms caused by some modems (#51): carrier aggregation on one frequency (H15), a
+> - **Stable — 3.2.0.** Published on [GitHub Releases](https://github.com/Alexisgordr/ICdetector/releases)
+>   and [F-Droid](https://f-droid.org/packages/com.alexisgordr.icdetector/). It installs over any
+>   3.1.x and keeps its data (database schema 27). What it changes:
+>   - **Fewer false alarms.** One bogus GPS fix can no longer raise an alarm (#54), and the first
+>     reading after a cell change, which some modems deliver with the previous cell's radio data, is
+>     not judged until it is confirmed (#51).
+>   - **One decision model (#44).** Rules that describe the same fact count once in the score, and
+>     an alarm needs two different kinds of evidence.
+>   - **The app does what it says.** *Stop* stops (#62), exports are never empty (#63), and
+>     *Location off* is shown as such instead of *no signal* (#64).
+>   - Forensic cases are also exported in English (#58), the 2G/3G notice is quiet during voice
+>     calls without VoLTE (#61), and a test network such as 001-01 fails H3 (#59).
+>
+>   It is a **dataset cut**: rows from 3.2.0 on (`AppVersion`) start a new stage of the field data
+>   ([Status.md](Status.md#dataset-cuts-in-320)).
+> - **Previous — 3.1.8.** Fixed false alarms caused by some modems (#51): carrier aggregation on one frequency (H15), a
 >   modem that never reports neighbours (H1) and the multi-signal episodes they opened together. It is
 >   a dataset cut for H1, H15 and those episodes ([Status.md](Status.md#dataset-cuts-in-318)).
 >   Before it: the background crash with the phone's location turned off on some devices (3.1.6, 3.1.7), after a
@@ -180,15 +193,15 @@ imposed by Android.
    identical to the signed APK on GitHub (reproducible build), so both are the same app with the same
    signature and you can switch between them without reinstalling. A new version can take a few days
    to reach F-Droid.
-2. **Or download** 3.1.8 from [GitHub Releases](https://github.com/Alexisgordr/ICdetector/releases).
+2. **Or download** 3.2.0 from [GitHub Releases](https://github.com/Alexisgordr/ICdetector/releases).
    **Coming from 3.0.0 or earlier, 3.1 needs a full reinstall:** export what you want to keep,
-   uninstall the app, then install 3.1.8 (see the note above). Every release is the same app
+   uninstall the app, then install 3.2.0 (see the note above). Every release is the same app
    (`com.alexisgordr.icdetector`), so later versions install over an earlier one and keep its data
-   (3.1.8 over any earlier 3.1.x, for example).
+   (3.2.0 over any 3.1.x, for example).
 3. **Build it yourself** instead, if you prefer:
 
    ```bash
-   git clone -b v3.1.8 https://github.com/Alexisgordr/ICdetector.git
+   git clone -b v3.2.0 https://github.com/Alexisgordr/ICdetector.git
    cd ICdetector
    ./gradlew assembleDebug    # APK in app/build/outputs/apk/debug/
    ```
