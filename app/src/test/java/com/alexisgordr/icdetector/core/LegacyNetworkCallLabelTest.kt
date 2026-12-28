@@ -155,9 +155,11 @@ class LegacyNetworkCallLabelTest {
         assertEquals("one clock reading for the gate and the label", 1, Regex("val legacyNow = nowMs\\(\\)").findAll(controller).count())
         val service = src("service/MiniICService.kt")
         assertTrue(service.contains("callActive = ::callActiveOrNull"))
-        val read = service.substringAfter("private fun callActiveOrNull(): Boolean? = try {").substringBefore("\n    }\n")
+        val read = service.substringAfter("private fun callActiveOrNull(): Boolean? {").substringBefore("\n    }\n")
         assertTrue(read.contains("LegacyNetworkCallLabel.callActive(telephony.callStateForSubscription)"))
-        assertTrue("no permission or any failure: unknown", read.contains("} catch (_: Exception) {\n        null"))
+        assertTrue("no permission: unknown, checked before the call",
+            read.indexOf("if (checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) return null") in 0 until read.indexOf("callStateForSubscription"))
+        assertTrue("any failure: unknown", read.contains("} catch (_: SecurityException) {\n            null") && read.contains("} catch (_: Exception) {\n            null"))
         assertFalse("only the state, never a number", service.contains("EXTRA_INCOMING_NUMBER") || service.contains("PhoneStateListener"))
         val manifest = listOf(File("src/main/AndroidManifest.xml"), File("app/src/main/AndroidManifest.xml")).first { it.exists() }.readText()
         assertTrue(manifest.contains("android.permission.READ_PHONE_STATE"))

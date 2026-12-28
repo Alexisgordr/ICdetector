@@ -233,7 +233,8 @@ fun MainScreenContent(dbHelper: CellDbHelper, service: MiniICService?) {
     }
     val noCellsCause by noCellsFlow.collectAsStateWithLifecycle()
     var confirmStop by remember { mutableStateOf(false) }
-    val mainActivity = LocalContext.current as? MainActivity
+    // LocalActivity, no LocalContext: un Context no siempre es una Activity (lint ContextCastToActivity).
+    val mainActivity = androidx.activity.compose.LocalActivity.current as? MainActivity
     
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()

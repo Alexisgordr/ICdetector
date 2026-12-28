@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
+import androidx.core.content.edit
 import androidx.activity.compose.setContent
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
@@ -262,8 +263,9 @@ class MainActivity : ComponentActivity() {
             // Not connected (yet): there is no service object to tell. Keep the decision and make
             // sure nothing stays started.
             com.alexisgordr.icdetector.core.MonitoringControl.stop(monitoringStore)
-            getSharedPreferences(com.alexisgordr.icdetector.service.MonitoringStopSink.PREFS_FILE, MODE_PRIVATE).edit()
-                .putBoolean(com.alexisgordr.icdetector.core.BootStart.PREF_MONITORING_ENABLED, false).apply()
+            getSharedPreferences(com.alexisgordr.icdetector.service.MonitoringStopSink.PREFS_FILE, MODE_PRIVATE).edit {
+                putBoolean(com.alexisgordr.icdetector.core.BootStart.PREF_MONITORING_ENABLED, false)
+            }
         }
         releaseServiceAfterUserStop()
     }

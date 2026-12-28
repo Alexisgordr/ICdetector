@@ -2095,11 +2095,17 @@ class MiniICService : Service() {
      * permiso READ_PHONE_STATE que la app ya tiene; si falta o falla, null (no se sabe) y el aviso
      * 2G/3G se comporta como siempre. Se consulta solo mientras hay un episodio 2G/3G abierto.
      */
-    private fun callActiveOrNull(): Boolean? = try {
-        val telephony = getSystemService(TELEPHONY_SERVICE) as android.telephony.TelephonyManager
-        com.alexisgordr.icdetector.core.LegacyNetworkCallLabel.callActive(telephony.callStateForSubscription)
-    } catch (_: Exception) {
-        null
+    private fun callActiveOrNull(): Boolean? {
+        // El permiso se comprueba aquí mismo (lo exige lint, y el usuario puede retirarlo en Ajustes).
+        if (checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
+        return try {
+            val telephony = getSystemService(TELEPHONY_SERVICE) as android.telephony.TelephonyManager
+            com.alexisgordr.icdetector.core.LegacyNetworkCallLabel.callActive(telephony.callStateForSubscription)
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun observeMotionFix(location: Location) {
