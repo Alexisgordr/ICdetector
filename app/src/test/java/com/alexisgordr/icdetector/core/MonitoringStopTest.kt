@@ -137,7 +137,7 @@ class MonitoringStopTest {
         // Tras reiniciar, el monitoreo se reanuda desde la actividad al tocar la notificación.
         val resume = activity.substringAfter("private fun resumeAfterBootIfAsked(").substringBefore("\n    }\n")
         assertTrue(resume.contains("BootStart.resumeOnOpen(asked, com.alexisgordr.icdetector.backup.FirstRun.isPending(this))"))
-        assertTrue(resume.contains("cancelResumeAfterBoot(this)") && resume.contains("startAndBindService()"))
+        assertTrue(resume.contains("cancelResumeAfterBoot(this)") && resume.contains("startAndBindService(explicit = true)"))
         assertTrue(activity.contains("if (savedInstanceState == null) resumeAfterBootIfAsked(intent)"))
         val screen = src("ui/MainScreen.kt")
         assertTrue(screen.contains("val monitoringStopped by com.alexisgordr.icdetector.core.MonitoringStop.state.collectAsStateWithLifecycle()"))

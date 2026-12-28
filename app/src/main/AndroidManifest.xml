@@ -60,6 +60,7 @@
 
         <activity
             android:name="com.alexisgordr.icdetector.MainActivity"
+            android:launchMode="singleTop"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -89,6 +90,9 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <!-- 3.2.0: after an update the process and its service are killed; the receiver only
+                     posts a "tap to resume" notice (BootStart.onPackageReplaced). Needs no permission. -->
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 

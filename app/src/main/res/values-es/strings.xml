@@ -105,7 +105,7 @@
     <string name="searching_signal">BUSCANDO SEÑAL…</string><string name="network_anomaly_confirmed">ANOMALÍA PERSISTENTE (3/3)</string><string name="no_anomalies">SIN ANOMALÍAS DETECTADAS</string>
     <string name="observing_score">OBSERVANDO — %1$d%%</string><string name="unconfirmed_anomaly_score">ANOMALÍA SIN CONFIRMAR — %1$d%%</string>
     <string name="incident_observing">OBSERVANDO</string><string name="incident_confirmed">PERSISTENTE</string><string name="incident_recovered">RECUPERADO</string><string name="incident_interrupted">INTERRUMPIDO</string>
-    <string name="critical_battery_gps_paused">Batería crítica: GPS continuo en pausa</string><string name="no_signal_airplane">Sin señal / Modo Avión</string><string name="searching_network">Buscando red…</string>
+    <string name="critical_battery_gps_paused">Batería crítica: GPS continuo en pausa</string><string name="searching_network">Buscando red…</string>
     <string name="analysis_unavailable">Análisis temporalmente no disponible</string>
     <string name="analysis_previous_result_format">Se muestra el último resultado válido (%1$s). No está actualizado. Es un fallo interno de la app, no falta de señal ni una anomalía de red.</string>
     <string name="analysis_no_previous_result">Todavía no hay un resultado válido. Es un fallo interno de la app, no falta de señal ni una anomalía de red.</string>
@@ -121,7 +121,7 @@
     <string name="episode_promoted_format">Episodio multiseñal: familias distintas %1$s.</string>
     <string name="local_trust_title">CONFIANZA LOCAL DE LA CELDA</string>
     <string name="local_trust_format">%1$s · %2$d%%</string>
-    <string name="local_trust_progress">días %1$d/%2$d · muestras limpias %3$d/%4$d · observadas (h): %5$d</string>
+    <string name="local_trust_progress">días %1$d/%2$d · muestras limpias %3$d/%4$d · entre primera y última: %5$s</string>
     <string name="local_trust_ceiling">Evidencia local revocable · techo epistémico 98%</string>
     <string name="trust_state_new">NUEVA</string><string name="trust_state_learning">APRENDIENDO</string><string name="trust_state_established">CONSOLIDADA</string><string name="trust_state_changed">CAMBIADA</string><string name="trust_state_quarantined">EN CUARENTENA</string><string name="trust_state_site_unverified">SITIO SIN VERIFICAR</string>
     <string name="trust_desc_new">Aún no hay historial limpio suficiente; no se afirma legitimidad.</string>
@@ -614,4 +614,34 @@
         <item quantity="many">Ruta vista %1$d veces</item>
         <item quantity="other">Ruta vista %1$d veces</item>
     </plurals>
+    <!-- 3.2.0 (#62) — Detener y reanudar por el usuario -->
+    <string name="stop_monitoring_accessibility">Detener el monitoreo</string>
+    <string name="resume_monitoring_accessibility">Reanudar el monitoreo</string>
+    <string name="stop_monitoring_title">¿Detener el monitoreo?</string>
+    <string name="stop_monitoring_body">No se registrará nada ni saltará ninguna alerta hasta que lo reanudes. Abrir la app no lo volverá a arrancar.</string>
+    <string name="monitoring_user_stopped_status">MONITOREO DETENIDO POR TI</string>
+    <string name="monitoring_user_stopped_title">El monitoreo está detenido</string>
+    <string name="monitoring_user_stopped_body">Lo has detenido tú. No se registra nada ni saltará ninguna alerta hasta que lo reanudes.</string>
+    <string name="resume_after_update_title">La app se ha actualizado</string>
+    <string name="resume_after_update_body">Toca para reanudar el monitoreo.</string>
+    <!-- 3.2.0 (#64) — Por qué no hay celdas -->
+    <string name="no_cells_airplane">Modo avión: la radio está apagada</string>
+    <string name="no_cells_no_signal">Sin señal</string>
+    <string name="no_cells_location_off">Ubicación apagada: no se registra</string>
+    <string name="no_cells_no_precise_location">Falta el permiso de ubicación precisa: no se registra</string>
+    <string name="no_cells_location_off_body">Con la ubicación apagada, Android no da datos de celdas a ninguna app. No se registra nada ni puede saltar ninguna alerta hasta que la enciendas.</string>
+    <string name="no_cells_no_precise_location_body">Sin el permiso de ubicación precisa, Android no da datos de celdas a la app. No se registra nada ni puede saltar ninguna alerta hasta que lo concedas.</string>
+    <string name="open_location_settings">Ajustes de ubicación</string>
+    <string name="open_app_permissions">Permisos de la app</string>
+    <string name="status_location_off">UBICACIÓN APAGADA: NO SE REGISTRA</string>
+    <string name="status_no_precise_location">SIN UBICACIÓN PRECISA: NO SE REGISTRA</string>
+    <string name="status_airplane">MODO AVIÓN</string>
+    <!-- 3.2.0 — Enlace al mapa: la posición solo sale de la app después de preguntar -->
+    <string name="map_open_title">¿Abrir esta posición en un mapa?</string>
+    <string name="map_open_body">La posición de este registro se entregará a otra app. Una app de mapas del teléfono puede mostrarla sin conexión. La web de OpenStreetMap recibe la posición por Internet y queda en el historial del navegador.</string>
+    <string name="map_open_app">App de mapas</string>
+    <string name="map_open_web">Web de OpenStreetMap</string>
+    <string name="map_open_no_app">Ninguna app de mapas puede abrir esta posición.</string>
+    <!-- 3.2.0 (#63) — Exportación que no se pudo escribir -->
+    <string name="export_empty_removed">No se pudo escribir la exportación. Se ha borrado el archivo vacío.</string>
 </resources>

@@ -68,9 +68,16 @@ class AnalysisPresentationTest {
         assertTrue("escritura fallida por encima de todo",
             update.indexOf("monitoringNotificationText.next(") < update.indexOf("collectionHealthController.visibleNotification(resolved, now)"))
         assertFalse(service.contains("lastNotificationTime"))
-        assertEquals("falta de señal en las cuatro llamadas", 4,
-            Regex("""R\.string\.(no_signal_airplane|searching_network)\)?,?\s*(force = recovered, )?kind = com\.alexisgordr\.icdetector\.core\.MonitoringNotificationText\.TextKind\.NO_SIGNAL""")
+        // 3.2.0 (#64) — Las dos de «sin celdas» (lista vacía y modo avión) pasan por publishNoCells,
+        // que elige el texto por causa y lo publica también como falta de señal.
+        assertEquals("falta de señal en las dos llamadas de búsqueda de red", 2,
+            Regex("""R\.string\.searching_network\)?,?\s*(force = recovered, )?kind = com\.alexisgordr\.icdetector\.core\.MonitoringNotificationText\.TextKind\.NO_SIGNAL""")
                 .findAll(service).count())
+        val noCells = service.substringAfter("private fun publishNoCells(").substringBefore("\n    }\n")
+        assertTrue(noCells.contains("ServiceNotificationController.noCellsText(cause)") &&
+            noCells.contains("kind = com.alexisgordr.icdetector.core.MonitoringNotificationText.TextKind.NO_SIGNAL"))
+        assertEquals("lista vacía y modo avión", 2, Regex("""publishNoCells\((resolveNoCellsCause\(\)|com\.alexisgordr\.icdetector\.core\.NoCellsCause\.Cause\.AIRPLANE)\)""").findAll(service).count())
+        assertFalse("el texto genérico «Sin señal / Modo avión» ya no existe", service.contains("no_signal_airplane"))
         assertTrue(service.contains("updateNotification(confirmedActive, force = recovered)"))
         assertTrue(service.contains("updateNotificationText(getString(R.string.searching_network), force = recovered, kind ="))
     }

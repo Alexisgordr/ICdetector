@@ -22,7 +22,13 @@ class BackupWiringTest {
 
     @Test fun `nothing restarts monitoring while a restore is being prepared`() {
         val activity = read("$main/MainActivity.kt")
-        assertTrue(activity.contains("if (isBound || isBinding || restoreInProgress) return"))
+        // 3.2.0 — La decisión de arrancar vive en MonitoringControl.startBlock (MonitoringControlTest);
+        // la actividad le pasa la restauración en curso y no arranca si algo lo bloquea.
+        val start = activity.substringAfter("fun startAndBindService(explicit: Boolean = false) {").substringBefore("val intent = Intent(")
+        assertTrue(start.contains("restoreInProgress = restoreInProgress"))
+        assertTrue(start.contains("if (block != com.alexisgordr.icdetector.core.MonitoringControl.StartBlock.NONE) return"))
+        assertEquals(com.alexisgordr.icdetector.core.MonitoringControl.StartBlock.RESTORE_IN_PROGRESS,
+            com.alexisgordr.icdetector.core.MonitoringControl.startBlock(false, true, false, false, true, false, explicit = true))
         val stop = activity.substringAfter("suspend fun stopMonitoringForRestore()").substringBefore("fun resumeMonitoringAfterRestoreCancelled")
         // Primero se terminan las escrituras pendientes; el servicio se para después.
         assertTrue(stop.indexOf("restoreInProgress = true") < stop.indexOf("quiesceForRestore()"))

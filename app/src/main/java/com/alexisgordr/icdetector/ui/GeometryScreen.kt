@@ -121,7 +121,7 @@ fun GeometryScreen(dbHelper: CellDbHelper, modifier: Modifier = Modifier) {
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) scope.launch {
             exportMessage = context.getString(R.string.geometry_exporting)
-            val result = withContext(Dispatchers.IO) { runCatching { GeometryExporter.export(context, dbHelper, uri) } }
+            val result = withContext(Dispatchers.IO) { com.alexisgordr.icdetector.utils.ExportUtils.cleaningUp(context, uri) { GeometryExporter.export(context, dbHelper, uri) } }
             exportMessage = if (result.isSuccess) context.getString(R.string.geometry_exported) else context.getString(R.string.export_error_format, result.exceptionOrNull()?.message.toString())
         }
     }

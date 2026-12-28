@@ -23,6 +23,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.alexisgordr.icdetector.service.MiniICService
 import com.alexisgordr.icdetector.storage.CellDbHelper
 import com.alexisgordr.icdetector.ui.MainLayout
@@ -38,6 +40,7 @@ class MainActivity : ComponentActivity() {
     /** 3.0 — Mientras se prepara una restauración, nada vuelve a arrancar la monitorización. */
     private var restoreInProgress = false
     private lateinit var dbHelper: CellDbHelper
+    private val monitoringStore by lazy { com.alexisgordr.icdetector.service.MonitoringControlStore(this) }
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -45,6 +48,11 @@ class MainActivity : ComponentActivity() {
             service = b.getService()
             isBound = true
             isBinding = false
+            // 3.2.0 (#62) — The user stopped while this connection was on its way: let go at once.
+            if (com.alexisgordr.icdetector.core.MonitoringControl.stoppedByUser.value) {
+                releaseServiceAfterUserStop()
+                return
+            }
             service?.setUiVisible(isActivityVisible)
             service?.forceRefresh()
         }
@@ -63,6 +71,32 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         dbHelper = CellDbHelper.getInstance(this)
         firstRunPending = com.alexisgordr.icdetector.backup.FirstRun.isPending(this)
+        // 3.2.0 (#63) — A restore was waiting for the "save current data" file when Android
+        // recreated the activity (rotation, "Don't keep activities"): it is still in progress. Losing
+        // this flag restarted monitoring in the middle of the restore and crashed the app.
+        restoreInProgress = savedInstanceState?.getBoolean(STATE_RESTORE_IN_PROGRESS, false) == true
+        // A copy validated for restoring, and no restore in progress in this activity: the dialog
+        // that would confirm or cancel it is gone (the activity was recreated while it was open).
+        // Discard the copy; otherwise its journal would keep monitoring from starting until the
+        // next start of the process. Nothing was replaced: the user can import the file again.
+        if (!restoreInProgress) {
+            runCatching {
+                if (com.alexisgordr.icdetector.backup.RestoreStartup.engine(this).phase()?.name == "VALIDATED") {
+                    com.alexisgordr.icdetector.backup.BackupController.discardStaged(this)
+                }
+            }
+        }
+        // 3.2.0 (#62) — The user's own Stop survives the process: nothing below restarts monitoring.
+        com.alexisgordr.icdetector.core.MonitoringControl.restore(
+            com.alexisgordr.icdetector.service.MonitoringControlStore.stoppedByUser(this)
+        )
+        // When the user stops (notification or app) the activity must unbind: a bound service is
+        // not destroyed. Collected for the whole life of the activity, also in the background.
+        lifecycleScope.launch {
+            com.alexisgordr.icdetector.core.MonitoringControl.stoppedByUser.collect { stopped ->
+                if (stopped) releaseServiceAfterUserStop()
+            }
+        }
         // 3.1.0 (#47) — Único punto de apertura de la base, antes de que nada la lea. Si es de una
         // versión más nueva, DatabaseGate lo publica y abajo se enseña el diálogo bloqueante.
         // Con la primera apertura pendiente no se abre: abrirla crea el fichero, y la pantalla de
@@ -144,17 +178,33 @@ class MainActivity : ComponentActivity() {
         if (!com.alexisgordr.icdetector.core.BootStart.resumeOnOpen(asked, com.alexisgordr.icdetector.backup.FirstRun.isPending(this))) return
         intent?.removeExtra(com.alexisgordr.icdetector.core.BootStart.EXTRA_RESUME_AFTER_BOOT)
         com.alexisgordr.icdetector.service.ServiceNotificationController.cancelResumeAfterBoot(this)
-        startAndBindService()
+        // Tocar ese aviso es pedirlo: reanuda aunque antes se hubiera detenido a mano.
+        startAndBindService(explicit = true)
     }
 
-    fun startAndBindService() {
+    /**
+     * [explicit]: the user asked for it now (Resume, the notice after a reboot or an update). An
+     * automatic start (opening the app, permissions just granted) passes false and respects a
+     * previous Stop of the user (3.2.0, #62).
+     */
+    fun startAndBindService(explicit: Boolean = false) {
         // Guard: evita un doble bindService() si esto se llama dos veces antes de que la conexión
         // se establezca (puede ocurrir entre el callback de permisos y el LaunchedEffect). Sin él,
         // dos binds quedarían con un solo unbind al cerrar (fuga de ciclo de vida).
-        if (isBound || isBinding || restoreInProgress) return
         // 3.1.0 (#47) — Base de una versión más nueva: el diálogo está a la vista, nada arranca.
-        if (com.alexisgordr.icdetector.storage.DatabaseGate.blocked) return
-        if (com.alexisgordr.icdetector.backup.FirstRun.isPending(this)) return
+        // 3.2.0 — Y con un diario de restauración en disco (copia preparada o restauración sin
+        // terminar) tampoco: el servicio se negaría a recoger y arrancarlo así cerraba la app.
+        val block = com.alexisgordr.icdetector.core.MonitoringControl.startBlock(
+            alreadyRunning = isBound || isBinding,
+            restoreInProgress = restoreInProgress,
+            databaseNewer = com.alexisgordr.icdetector.storage.DatabaseGate.blocked,
+            firstRunPending = com.alexisgordr.icdetector.backup.FirstRun.isPending(this),
+            collectionAllowed = com.alexisgordr.icdetector.backup.FirstRun.allowsCollection(this),
+            stoppedByUser = com.alexisgordr.icdetector.core.MonitoringControl.stoppedByUser.value,
+            explicit = explicit
+        )
+        if (block != com.alexisgordr.icdetector.core.MonitoringControl.StartBlock.NONE) return
+        if (explicit) com.alexisgordr.icdetector.core.MonitoringControl.resume(monitoringStore)
 
         val intent = Intent(this, MiniICService::class.java)
         // startForegroundService() puede lanzar ForegroundServiceStartNotAllowedException (Android
@@ -195,7 +245,44 @@ class MainActivity : ComponentActivity() {
         }
         service = null
         stopService(Intent(this, MiniICService::class.java))
-        startAndBindService()
+        startAndBindService(explicit = true)
+    }
+
+    /**
+     * 3.2.0 (#62) — «Detener» inside the app. The same stop as the notification button: the service
+     * stops by itself and remembers the decision, and this activity lets go of it. Nothing is
+     * collected until the user resumes.
+     */
+    fun stopMonitoring() {
+        if (restoreInProgress) return
+        val running = service
+        if (running != null) {
+            running.stopByUser()
+        } else {
+            // Not connected (yet): there is no service object to tell. Keep the decision and make
+            // sure nothing stays started.
+            com.alexisgordr.icdetector.core.MonitoringControl.stop(monitoringStore)
+            getSharedPreferences(com.alexisgordr.icdetector.service.MonitoringStopSink.PREFS_FILE, MODE_PRIVATE).edit()
+                .putBoolean(com.alexisgordr.icdetector.core.BootStart.PREF_MONITORING_ENABLED, false).apply()
+        }
+        releaseServiceAfterUserStop()
+    }
+
+    /** 3.2.0 (#62) — Unbind and stop: with no client left Android destroys the service. Idempotent. */
+    private fun releaseServiceAfterUserStop() {
+        if (restoreInProgress) return
+        if (isBound || isBinding) {
+            try { unbindService(connection) } catch (_: IllegalArgumentException) {}
+            isBound = false
+            isBinding = false
+        }
+        service = null
+        try { stopService(Intent(this, MiniICService::class.java)) } catch (_: Exception) {}
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_RESTORE_IN_PROGRESS, restoreInProgress)
     }
 
     /**
@@ -254,5 +341,9 @@ class MainActivity : ComponentActivity() {
             isBound = false
             isBinding = false
         }
+    }
+
+    private companion object {
+        const val STATE_RESTORE_IN_PROGRESS = "restore_in_progress"
     }
 }

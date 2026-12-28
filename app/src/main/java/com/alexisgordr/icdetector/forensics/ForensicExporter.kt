@@ -21,7 +21,9 @@ object ForensicExporter {
             appVersion = com.alexisgordr.icdetector.core.AppBuildId.current(packageInfo.versionName) ?: "unknown",
             appVersionCode = packageInfo.longVersionCode
         )
-        context.contentResolver.openOutputStream(uri)?.use { raw ->
+        // 3.2.0 — "wt": truncate. Plain "w" does not guarantee it since Android 10, so writing over a
+        // larger existing file left its old tail after the new ZIP (a corrupt archive).
+        context.contentResolver.openOutputStream(uri, "wt")?.use { raw ->
             ZipOutputStream(raw).use { zip -> files.forEach { (name, bytes) ->
                 zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
             } }

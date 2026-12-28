@@ -35,6 +35,15 @@ class TerminalLocalizationCoverageTest {
         "[SYS] Sin celdas: la ubicación del sistema está apagada; no se reinician los callbacks de telefonía.",
         "[SYS] Sin celdas: falta el permiso de ubicación precisa; no se reinician los callbacks de telefonía.",
         "[SYS] Tope de callbacks de telefonía: se desregistran los anteriores antes de registrar.",
+        // 3.2.0 (#62) — Detenido por el usuario.
+        "[SYS] " + com.alexisgordr.icdetector.core.MonitoringControl.STOPPED_LINE,
+        // 3.2.0 (#64) — Por qué no hay celdas, y el hueco al volver.
+        "[SYS] " + com.alexisgordr.icdetector.core.NoCellsLog.LOCATION_OFF,
+        "[SYS] " + com.alexisgordr.icdetector.core.NoCellsLog.NO_PRECISE_LOCATION,
+        "[SYS] " + com.alexisgordr.icdetector.core.NoCellsLog.LOCATION_BACK,
+        "[SYS] " + com.alexisgordr.icdetector.core.NoCellsLog.PERMISSION_BACK,
+        "[SYS] " + com.alexisgordr.icdetector.core.NoCellsLog.resumed(600_000L, com.alexisgordr.icdetector.core.NoCellsCause.Cause.LOCATION_OFF),
+        "[SYS] " + com.alexisgordr.icdetector.core.NoCellsLog.resumed(11_100_000L, com.alexisgordr.icdetector.core.NoCellsCause.Cause.NO_PRECISE_LOCATION),
         "[SYS] Watchdog: 5 reinicios seguidos sin celdas; no se reinicia más hasta que cambie la ubicación, el permiso o la red.",
         "[SYS] No se pudo registrar DisplayInfo (IllegalStateException); se sigue sin ese callback.",
         "[SYS] No se pudo pedir celdas (IllegalStateException); se reintenta en el siguiente ciclo.",
@@ -228,6 +237,16 @@ class TerminalLocalizationCoverageTest {
             .filter { (_, translated) -> spanish.containsMatchIn(translated) }
             .map { (source, translated) -> "$source\n  → $translated" }
         assertTrue(leftovers.joinToString("\n"), leftovers.isEmpty())
+    }
+
+    @Test fun `the 3_2_0 stop and no-cells lines read as written in english`() {
+        assertEquals("Monitoring stopped by the user. Nothing is collected until it is resumed.",
+            localizeTerminalLine(com.alexisgordr.icdetector.core.MonitoringControl.STOPPED_LINE))
+        assertEquals("Recording resumed: 10 min without cells (location off).",
+            localizeTerminalLine(com.alexisgordr.icdetector.core.NoCellsLog.resumed(600_000L, com.alexisgordr.icdetector.core.NoCellsCause.Cause.LOCATION_OFF)))
+        assertEquals("Recording resumed: 3 h 05 min without cells (no precise location permission).",
+            localizeTerminalLine(com.alexisgordr.icdetector.core.NoCellsLog.resumed(11_100_000L, com.alexisgordr.icdetector.core.NoCellsCause.Cause.NO_PRECISE_LOCATION)))
+        assertEquals("System location is on: waiting for cells.", localizeTerminalLine(com.alexisgordr.icdetector.core.NoCellsLog.LOCATION_BACK))
     }
 
     @Test fun `long phrases win over the short words they contain`() {

@@ -18,6 +18,7 @@ import androidx.compose.material.pullrefresh.pullRefresh
 import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -224,6 +225,15 @@ fun MainScreenContent(dbHelper: CellDbHelper, service: MiniICService?) {
     val serviceState by serviceStateFlow.collectAsStateWithLifecycle()
     // 3.1.0 (#42) — El servicio en primer plano no pudo arrancar: la pantalla lo dice.
     val monitoringStopped by com.alexisgordr.icdetector.core.MonitoringStop.state.collectAsStateWithLifecycle()
+    // 3.2.0 (#62) — Stopped by the user (notification or app): shown as such, with Resume.
+    val stoppedByUser by com.alexisgordr.icdetector.core.MonitoringControl.stoppedByUser.collectAsStateWithLifecycle()
+    // 3.2.0 (#64) — Why there are no cells (Location off, permission, airplane), or null.
+    val noCellsFlow = remember(service) {
+        service?.noCellsCause ?: MutableStateFlow<com.alexisgordr.icdetector.core.NoCellsCause.Cause?>(null)
+    }
+    val noCellsCause by noCellsFlow.collectAsStateWithLifecycle()
+    var confirmStop by remember { mutableStateOf(false) }
+    val mainActivity = LocalContext.current as? MainActivity
     
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -232,12 +242,16 @@ fun MainScreenContent(dbHelper: CellDbHelper, service: MiniICService?) {
     })
 
     val active = cellList.firstOrNull { it.isRegistered }
-    var showHistory by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
+    // 3.2.0 (#63) — rememberSaveable: after Android recreates the activity (rotation, "Don't keep
+    // activities", a change of language or text size) the same panel is open again. With plain
+    // remember the app went back to the main screen, and the panel that had launched a file picker
+    // was not there to receive its result: the export left a 0-byte file with no message.
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     // 3.0 — Episodio de un aviso silencioso de Stable-Site: se enseña encima de lo demás.
     val noticeEpisodeId by StableSiteNoticeTarget.episodeId.collectAsStateWithLifecycle()
     // 3.0 — Pestaña con que se abre Historial ("profile" desde Ajustes → Ver evaluaciones).
-    var historyTab by remember { mutableStateOf<String?>(null) }
+    var historyTab by rememberSaveable { mutableStateOf<String?>(null) }
     // 3.0 — El botón/gesto «atrás» del sistema cierra Ajustes o Historial y vuelve a la pantalla
     // principal, en vez de salir de la app.
     androidx.activity.compose.BackHandler(enabled = showSettings || showHistory) {
@@ -276,6 +290,17 @@ fun MainScreenContent(dbHelper: CellDbHelper, service: MiniICService?) {
             }
             
             Row {
+                // 3.2.0 (#62) — Stop / resume inside the app (before, only the notification had a
+                // Stop, and it did nothing while the app was open). Stopping asks first.
+                if (stoppedByUser) {
+                    IconButton(onClick = { mainActivity?.resumeMonitoring() }) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.resume_monitoring_accessibility), tint = Color(0xFF4CAF50))
+                    }
+                } else {
+                    IconButton(onClick = { confirmStop = true }) {
+                        Icon(Icons.Default.Stop, contentDescription = stringResource(R.string.stop_monitoring_accessibility), tint = Color(0xFF888888))
+                    }
+                }
                 IconButton(onClick = { showSettings = !showSettings; showHistory = false }) {
                     Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings_accessibility), tint = if (showSettings) Color.White else Color(0xFF888888))
                 }
@@ -286,6 +311,20 @@ fun MainScreenContent(dbHelper: CellDbHelper, service: MiniICService?) {
                     Text(if (showHistory) stringResource(R.string.monitor) else stringResource(R.string.history), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                 }
             }
+        }
+
+        if (confirmStop) {
+            AlertDialog(
+                onDismissRequest = { confirmStop = false },
+                title = { Text(stringResource(R.string.stop_monitoring_title)) },
+                text = { Text(stringResource(R.string.stop_monitoring_body)) },
+                confirmButton = {
+                    TextButton(onClick = { confirmStop = false; mainActivity?.stopMonitoring() }) {
+                        Text(stringResource(R.string.stop))
+                    }
+                },
+                dismissButton = { TextButton(onClick = { confirmStop = false }) { Text(stringResource(R.string.cancel)) } }
+            )
         }
 
         val noticeEpisode = noticeEpisodeId
@@ -306,6 +345,14 @@ fun MainScreenContent(dbHelper: CellDbHelper, service: MiniICService?) {
                     // por la misma función que usa el panel de auditoría.
                     val (statusText, statusColor) = when {
                         monitoringStopped != null -> stringResource(R.string.monitoring_stopped_title) to Color(0xFFCF6679)
+                        stoppedByUser -> stringResource(R.string.monitoring_user_stopped_status) to Color(0xFF888888)
+                        // 3.2.0 (#64) — No cells because Android hides them: not "searching".
+                        active == null && noCellsCause == com.alexisgordr.icdetector.core.NoCellsCause.Cause.LOCATION_OFF ->
+                            stringResource(R.string.status_location_off) to Color(0xFFFFA000)
+                        active == null && noCellsCause == com.alexisgordr.icdetector.core.NoCellsCause.Cause.NO_PRECISE_LOCATION ->
+                            stringResource(R.string.status_no_precise_location) to Color(0xFFFFA000)
+                        active == null && noCellsCause == com.alexisgordr.icdetector.core.NoCellsCause.Cause.AIRPLANE ->
+                            stringResource(R.string.status_airplane) to Color(0xFF888888)
                         active == null -> stringResource(R.string.searching_signal) to Color(0xFF888888)
                         active.isSuspicious -> stringResource(R.string.network_anomaly_confirmed) to Color(0xFFCF6679)
                         active.securityScore >= SCORE_SAFE -> stringResource(R.string.no_anomalies) to securityScoreColor(active.securityScore)
@@ -315,6 +362,10 @@ fun MainScreenContent(dbHelper: CellDbHelper, service: MiniICService?) {
 
                     // 3.1.0 (#42) — Monitoreo detenido por un fallo de arranque: antes que nada.
                     MonitoringStoppedNotice(monitoringStopped)
+                    // 3.2.0 (#62) — Stopped by the user: say so, with Resume.
+                    MonitoringUserStoppedNotice(stoppedByUser && monitoringStopped == null)
+                    // 3.2.0 (#64) — Location off or permission missing: nothing is being recorded.
+                    if (!stoppedByUser && active == null) NoCellsNotice(noCellsCause)
                     // 3.0 (#35) — Si las alarmas están silenciadas, decirlo antes que nada.
                     AlarmMutedWarning()
                     // 3.0 — Fallo interno del análisis: el resultado de abajo es el anterior.
@@ -371,7 +422,7 @@ fun MainScreenContent(dbHelper: CellDbHelper, service: MiniICService?) {
                                         modifier = Modifier.fillMaxWidth(0.78f).padding(vertical = 3.dp),
                                         color = if (trust.state == LocalCellTrustState.ESTABLISHED) Color(0xFF4CAF50) else Color(0xFF42A5F5)
                                     )
-                                    Text(stringResource(R.string.local_trust_progress, trust.distinctDays, trust.requiredDays, trust.cleanObservations, trust.requiredObservations, trust.ageHours), color = Color(0xFF888888), fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+                                    Text(stringResource(R.string.local_trust_progress, trust.distinctDays, trust.requiredDays, trust.cleanObservations, trust.requiredObservations, com.alexisgordr.icdetector.core.SpanText.hours(trust.ageHours)), color = Color(0xFF888888), fontFamily = FontFamily.Monospace, fontSize = 9.sp)
                                     Text(trustDescription, color = Color(0xFF777777), fontSize = 9.sp)
                                     Text(stringResource(R.string.local_trust_ceiling), color = Color(0xFF666666), fontFamily = FontFamily.Monospace, fontSize = 8.sp)
                                 }
@@ -489,33 +540,25 @@ fun MainScreenContent(dbHelper: CellDbHelper, service: MiniICService?) {
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
-                                        letterSpacing = 1.sp
+                                        // 3.2.0 (#60) — "TAC / LAC" needed 57.6 dp of the 54 its column
+                                        // has on a 360 dp phone and went to a second line.
+                                        letterSpacing = 0.5.sp,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                                 val cellIdField: @Composable (Modifier) -> Unit = { modifier ->
                                     Column(modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
                                         identityLabel("CELL ID")
                                         Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            active?.cellId ?: "N/A",
-                                            color = Color(0xFF4CAF50),
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.ExtraBold
-                                        )
+                                        FittedMonoText(active?.cellId ?: "N/A", 13f, Color(0xFF4CAF50), FontWeight.ExtraBold)
                                     }
                                 }
                                 val tacField: @Composable (Modifier) -> Unit = { modifier ->
                                     Column(modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
                                         identityLabel("TAC / LAC")
                                         Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            active?.tac ?: "N/A",
-                                            color = Color.White,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        FittedMonoText(active?.tac ?: "N/A", 13f, Color.White, FontWeight.Bold)
                                     }
                                 }
                                 // MCC / MNC: juntos forman el PLMN del operador.
@@ -531,13 +574,12 @@ fun MainScreenContent(dbHelper: CellDbHelper, service: MiniICService?) {
                                             maxLines = 1
                                         )
                                         Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            active?.let { "${it.mcc} / ${it.mnc}" } ?: "N/A / N/A",
-                                            color = Color.White,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1
+                                        // 3.2.0 (#60) — "226 / 10" wrapped at the space on 360 dp phones
+                                        // and maxLines = 1 dropped the MNC. Now: never wraps; without
+                                        // spaces when they do not fit; smaller if it still does not fit.
+                                        FittedMonoText(
+                                            com.alexisgordr.icdetector.core.PlmnLabel.spaced(active?.mcc, active?.mnc), 12f, Color.White, FontWeight.Bold,
+                                            fitted = { maxChars -> com.alexisgordr.icdetector.core.PlmnLabel.text(active?.mcc, active?.mnc, maxChars) }
                                         )
                                     }
                                 }
@@ -550,12 +592,11 @@ fun MainScreenContent(dbHelper: CellDbHelper, service: MiniICService?) {
                                         // (el mismo de Components.kt), con peso normal, nunca en el rojo de alerta.
                                         val arfcnOutOfTable = active?.heuristicReport?.arfcnSanity == HeuristicStatus.FAILED
                                         val arfcnNote = stringResource(R.string.arfcn_out_of_table)
-                                        Text(
+                                        FittedMonoText(
                                             text = active?.arfcn?.toString() ?: "N/A",
+                                            baseSp = 13f,
                                             color = if (arfcnOutOfTable) Color(0xFF888888) else Color.White,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 13.sp,
-                                            fontWeight = if (arfcnOutOfTable) FontWeight.Normal else FontWeight.Bold,
+                                            weight = if (arfcnOutOfTable) FontWeight.Normal else FontWeight.Bold,
                                             modifier = if (arfcnOutOfTable) {
                                                 Modifier.semantics { contentDescription = arfcnNote }
                                             } else Modifier
@@ -912,6 +953,121 @@ internal fun MonitoringStoppedNotice(
             )
             TextButton(onClick = resume) {
                 Text(stringResource(R.string.monitoring_stopped_resume), color = Color.White, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+}
+
+/**
+ * 3.2.0 (#60) — A monospace value on one line that always shows whole: it never wraps, and when the
+ * column is too narrow (360 dp phones, larger text, long 5G identities) it shrinks instead of
+ * losing characters. [fitted] may give a shorter form for the number of characters that fit.
+ */
+@Composable
+internal fun FittedMonoText(
+    text: String,
+    baseSp: Float,
+    color: Color,
+    weight: FontWeight,
+    modifier: Modifier = Modifier,
+    fitted: ((maxChars: Int) -> String)? = null
+) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val widthDp = maxWidth.value
+        val shown = fitted?.invoke(com.alexisgordr.icdetector.core.PlmnLabel.maxChars(widthDp, baseSp, fontScale)) ?: text
+        Text(
+            shown,
+            color = color,
+            fontFamily = FontFamily.Monospace,
+            fontSize = com.alexisgordr.icdetector.core.PlmnLabel.fitFontSp(shown.length, widthDp, fontScale, baseSp).sp,
+            fontWeight = weight,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+/**
+ * 3.2.0 (#62) — Monitoring stopped by the user ([com.alexisgordr.icdetector.core.MonitoringControl]).
+ * Not an error: grey, with a button to resume.
+ */
+@Composable
+internal fun MonitoringUserStoppedNotice(stopped: Boolean, onResume: (() -> Unit)? = null) {
+    if (!stopped) return
+    val context = LocalContext.current
+    val resume: () -> Unit = onResume ?: { (context as? MainActivity)?.resumeMonitoring() }
+    val color = Color(0xFFB0BEC5)
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.08f)),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.4f)),
+        shape = RoundedCornerShape(4.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                stringResource(R.string.monitoring_user_stopped_title),
+                color = color, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp
+            )
+            Text(
+                stringResource(R.string.monitoring_user_stopped_body),
+                color = Color(0xFFBBBBBB), fontFamily = FontFamily.Monospace, fontSize = 11.sp
+            )
+            TextButton(onClick = resume) {
+                Text(stringResource(R.string.monitoring_stopped_resume), color = Color.White, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+}
+
+/**
+ * 3.2.0 (#64) — No cells because Android hides them: system Location off, or the precise-location
+ * permission missing. Nothing is being recorded; the button opens the settings screen that fixes it.
+ * Airplane mode and a plain loss of signal need no card (the status line says it).
+ */
+@Composable
+internal fun NoCellsNotice(
+    cause: com.alexisgordr.icdetector.core.NoCellsCause.Cause?,
+    onOpenSettings: ((com.alexisgordr.icdetector.core.NoCellsCause.Cause) -> Unit)? = null
+) {
+    if (cause == null || !cause.blocksRecording) return
+    val context = LocalContext.current
+    val locationOff = cause == com.alexisgordr.icdetector.core.NoCellsCause.Cause.LOCATION_OFF
+    val open: () -> Unit = {
+        if (onOpenSettings != null) onOpenSettings(cause) else {
+            val intent = if (locationOff) {
+                android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+            } else {
+                android.content.Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", context.packageName, null)
+                )
+            }
+            // Some phones have no such screen: failing to open it must not close the app.
+            runCatching { context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
+    val color = Color(0xFFFFA000)
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.08f)),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.5f)),
+        shape = RoundedCornerShape(4.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                stringResource(if (locationOff) R.string.no_cells_location_off else R.string.no_cells_no_precise_location),
+                color = color, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp
+            )
+            Text(
+                stringResource(if (locationOff) R.string.no_cells_location_off_body else R.string.no_cells_no_precise_location_body),
+                color = Color(0xFFBBBBBB), fontFamily = FontFamily.Monospace, fontSize = 11.sp
+            )
+            TextButton(onClick = open) {
+                Text(
+                    stringResource(if (locationOff) R.string.open_location_settings else R.string.open_app_permissions),
+                    color = Color.White, fontFamily = FontFamily.Monospace
+                )
             }
         }
     }

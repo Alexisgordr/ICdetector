@@ -15,6 +15,11 @@ package com.alexisgordr.icdetector.core
  */
 object BootStart {
     const val ACTION_BOOT_COMPLETED = "android.intent.action.BOOT_COMPLETED"
+    /**
+     * 3.2.0 — The app was updated. Android kills the process and its foreground service; nothing
+     * restarted it, so monitoring stayed off, with no notice, until the app was opened again.
+     */
+    const val ACTION_PACKAGE_REPLACED = "android.intent.action.MY_PACKAGE_REPLACED"
     const val PREF_ENABLED = "start_on_boot"
     const val DEFAULT_ENABLED = false
     const val PREF_MONITORING_ENABLED = "monitoring_enabled"
@@ -27,6 +32,15 @@ object BootStart {
     /** Solo BOOT_COMPLETED (no LOCKED_BOOT_COMPLETED: antes de desbloquear no hay nada que hacer). */
     fun onBoot(action: String?, settingEnabled: Boolean, monitoringWasEnabled: Boolean, firstRunPending: Boolean): Action =
         if (action == ACTION_BOOT_COMPLETED && settingEnabled && monitoringWasEnabled && !firstRunPending) Action.NOTIFY
+        else Action.NOTHING
+
+    /**
+     * 3.2.0 — After an update of the app. Same notice as after a reboot, and for the same reason
+     * (no start from the background), but it does not depend on the "start on boot" setting: the
+     * user did not turn the phone off, the update stopped a monitoring that was running.
+     */
+    fun onPackageReplaced(action: String?, monitoringWasEnabled: Boolean, firstRunPending: Boolean): Action =
+        if (action == ACTION_PACKAGE_REPLACED && monitoringWasEnabled && !firstRunPending) Action.NOTIFY
         else Action.NOTHING
 
     /** Al abrir la app desde esa notificación: reanudar solo con la primera apertura contestada. */

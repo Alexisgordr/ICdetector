@@ -18,7 +18,9 @@ object GeometryExporter {
         // v2.10.10 — Transiciones y trayectos en la misma instantánea.
         val snapshot = db.readConsistently { db.getMobilityGeometrySnapshot(limit = null) }
         val files = buildFiles(snapshot, com.alexisgordr.icdetector.core.AppBuildId.current(info.versionName) ?: "unknown", info.longVersionCode, Instant.now())
-        context.contentResolver.openOutputStream(uri)?.use { raw ->
+        // 3.2.0 — "wt": truncate. Plain "w" does not guarantee it since Android 10, so writing over a
+        // larger existing file left its old tail after the new ZIP (a corrupt archive).
+        context.contentResolver.openOutputStream(uri, "wt")?.use { raw ->
             ZipOutputStream(raw).use { zip -> files.forEach { (name, bytes) ->
                 zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
             } }

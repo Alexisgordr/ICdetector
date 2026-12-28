@@ -21,5 +21,13 @@ class BootReceiver : BroadcastReceiver() {
             firstRunPending = FirstRun.isPending(context)
         )
         if (action == BootStart.Action.NOTIFY) ServiceNotificationController.notifyResumeAfterBoot(context)
+        // 3.2.0 — After an update of the app Android kills the process and the service: same notice,
+        // without depending on the "start on boot" setting (BootStart.onPackageReplaced).
+        val replaced = BootStart.onPackageReplaced(
+            action = intent.action,
+            monitoringWasEnabled = prefs.getBoolean(BootStart.PREF_MONITORING_ENABLED, false),
+            firstRunPending = FirstRun.isPending(context)
+        )
+        if (replaced == BootStart.Action.NOTIFY) ServiceNotificationController.notifyResumeAfterUpdate(context)
     }
 }

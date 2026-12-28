@@ -19,7 +19,9 @@ object TopologyExporter {
             appVersionCode = packageInfo.longVersionCode,
             generatedAt = Instant.now()
         )
-        context.contentResolver.openOutputStream(uri)?.use { raw ->
+        // 3.2.0 — "wt": truncate. Plain "w" does not guarantee it since Android 10, so writing over a
+        // larger existing file left its old tail after the new ZIP (a corrupt archive).
+        context.contentResolver.openOutputStream(uri, "wt")?.use { raw ->
             ZipOutputStream(raw).use { zip ->
                 files.forEach { (name, bytes) ->
                     zip.putNextEntry(ZipEntry(name))

@@ -10,7 +10,9 @@ object StableSiteExporter {
     fun export(context: Context, db: CellDbHelper, uri: Uri) {
         // v2.10.10 — Todas las tablas de Stable-Site en la misma instantánea.
         val files=StableSiteExportNote.withPrivacyNote(db.readConsistently { db.getStableSiteExportFiles() })
-        context.contentResolver.openOutputStream(uri)?.use { raw ->
+        // 3.2.0 — "wt": truncate. Plain "w" does not guarantee it since Android 10, so writing over a
+        // larger existing file left its old tail after the new ZIP (a corrupt archive).
+        context.contentResolver.openOutputStream(uri, "wt")?.use { raw ->
             ZipOutputStream(raw).use { zip -> files.forEach { (name,text) ->
                 zip.putNextEntry(ZipEntry(name));zip.write(text.toByteArray());zip.closeEntry()
             } }

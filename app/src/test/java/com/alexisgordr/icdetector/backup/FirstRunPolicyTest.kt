@@ -74,7 +74,10 @@ class FirstRunPolicyTest {
 
     @Test fun `the screen never starts monitoring while pending, and cancelling stores nothing`() {
         val activity = read("$main/MainActivity.kt")
-        assertTrue(activity.contains("if (com.alexisgordr.icdetector.backup.FirstRun.isPending(this)) return"))
+        // 3.2.0 — Decide MonitoringControl.startBlock; la actividad le pasa la primera apertura pendiente.
+        assertTrue(activity.contains("firstRunPending = com.alexisgordr.icdetector.backup.FirstRun.isPending(this),"))
+        assertEquals(com.alexisgordr.icdetector.core.MonitoringControl.StartBlock.FIRST_RUN_PENDING,
+            com.alexisgordr.icdetector.core.MonitoringControl.startBlock(false, false, false, true, true, false, explicit = true))
         val screen = read("$main/ui/FirstRunScreen.kt")
         assertFalse(screen.contains("PREF_DECISION"))
         assertTrue(screen.contains("if (uri == null) return@rememberLauncherForActivityResult"))

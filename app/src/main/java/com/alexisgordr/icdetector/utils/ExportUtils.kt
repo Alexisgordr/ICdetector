@@ -2,6 +2,8 @@ package com.alexisgordr.icdetector.utils
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import com.alexisgordr.icdetector.models.HistoryRecord
 import com.alexisgordr.icdetector.models.ServiceStateSnapshot
 import com.alexisgordr.icdetector.storage.ObservationTime
@@ -79,7 +81,9 @@ object ExportUtils {
     ): Result<Int> =
         runCatching {
             val resolver = context.contentResolver
-            resolver.openOutputStream(uri).use { outputStream ->
+            // 3.2.0 — "wt": truncate. Plain "w" does not guarantee it since Android 10: over a larger
+            // existing file the new rows were followed by the old ones, and the count still matched.
+            resolver.openOutputStream(uri, "wt").use { outputStream ->
                 requireNotNull(outputStream) { "El destino no permitió abrir el archivo" }
                 OutputStreamWriter(outputStream, StandardCharsets.UTF_8).use { writer ->
                     writer.append(CSV_HEADER).append("\n")
@@ -94,7 +98,26 @@ object ExportUtils {
                     written
                 }
             }
+        }.onFailure { removeIfEmpty(context, uri) }
+
+    /**
+     * 3.2.0 (#63) — A failed export must not leave an empty file behind (see
+     * [com.alexisgordr.icdetector.core.ExportCleanup]). True if one was removed. Never throws: not
+     * every document provider reports the size or allows deleting.
+     */
+    fun removeIfEmpty(context: Context, uri: Uri): Boolean = try {
+        val size = context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
         }
+        com.alexisgordr.icdetector.core.ExportCleanup.shouldRemove(size) &&
+            DocumentsContract.deleteDocument(context.contentResolver, uri)
+    } catch (_: Exception) {
+        false
+    }
+
+    /** 3.2.0 (#63) — Runs an export to [uri]; if it throws, removes the empty file it may have left. */
+    fun <T> cleaningUp(context: Context, uri: Uri, export: () -> T): Result<T> =
+        runCatching(export).onFailure { removeIfEmpty(context, uri) }
 
     /**
      * 3.0 (#30) — Teléfono y Android que hacen el export. Solo fabricante, modelo y versión:
@@ -195,7 +218,7 @@ object ExportUtils {
     /** Exporta los eventos de servicio (del más antiguo al más reciente) a [uri]. */
     fun exportServiceStateCsv(context: Context, uri: Uri, events: List<ServiceStateSnapshot>): Result<Int> =
         runCatching {
-            context.contentResolver.openOutputStream(uri).use { outputStream ->
+            context.contentResolver.openOutputStream(uri, "wt").use { outputStream ->
                 requireNotNull(outputStream) { "El destino no permitió abrir el archivo" }
                 OutputStreamWriter(outputStream, StandardCharsets.UTF_8).use { writer ->
                     writer.append(SERVICE_STATE_CSV_HEADER).append("\n")
@@ -204,7 +227,7 @@ object ExportUtils {
                     events.size
                 }
             }
-        }
+        }.onFailure { removeIfEmpty(context, uri) }
 
     /**
      * Escapa un campo para CSV según RFC 4180: si contiene coma, comillas dobles o saltos de

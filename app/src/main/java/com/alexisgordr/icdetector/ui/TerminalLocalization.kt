@@ -492,6 +492,16 @@ private val replacements = linkedMapOf(
     "Huella RF incoherente con el historial (RSRQ/SINR muy desviados)" to "RF fingerprint inconsistent with history (RSRQ/SINR far off)",
     "Downgrade de banda forzado" to "Forced band downgrade",
     "Identidad RF inestable: misma Cell ID alternando PCI en la misma portadora (posible clon)" to "Unstable RF identity: same Cell ID alternating PCI on the same carrier (possible clone)",
+    // 3.2.0 (#62) — Monitoreo detenido por el usuario.
+    "Monitoreo detenido por el usuario. No se recoge nada hasta reanudarlo." to "Monitoring stopped by the user. Nothing is collected until it is resumed.",
+    // 3.2.0 (#64) — Por qué no hay celdas.
+    "Ubicación del sistema apagada: Android no entrega celdas. No se registra nada hasta encenderla." to "System location is off: Android delivers no cells. Nothing is recorded until it is turned on.",
+    "Falta el permiso de ubicación precisa: Android no entrega celdas. No se registra nada hasta concederlo." to "The precise location permission is missing: Android delivers no cells. Nothing is recorded until it is granted.",
+    "Ubicación del sistema encendida: esperando celdas." to "System location is on: waiting for cells.",
+    "Permiso de ubicación precisa concedido: esperando celdas." to "Precise location permission granted: waiting for cells.",
+    "Registro reanudado: " to "Recording resumed: ",
+    " sin celdas (ubicación apagada)." to " without cells (location off).",
+    " sin celdas (sin permiso de ubicación precisa)." to " without cells (no precise location permission).",
     // ServiceStateTracker / TemporalConfidence
     " ciclos confirmando]" to " cycles confirming]",
     "SUPERADA" to "PASSED",

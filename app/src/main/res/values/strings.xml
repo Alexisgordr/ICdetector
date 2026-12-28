@@ -105,7 +105,7 @@
     <string name="searching_signal">SEARCHING FOR SIGNAL…</string><string name="network_anomaly_confirmed">PERSISTENT ANOMALY (3/3)</string><string name="no_anomalies">NO ANOMALIES DETECTED</string>
     <string name="observing_score">OBSERVING — %1$d%%</string><string name="unconfirmed_anomaly_score">UNCONFIRMED ANOMALY — %1$d%%</string>
     <string name="incident_observing">OBSERVING</string><string name="incident_confirmed">PERSISTENT</string><string name="incident_recovered">RECOVERED</string><string name="incident_interrupted">INTERRUPTED</string>
-    <string name="critical_battery_gps_paused">Critical battery: continuous GPS paused</string><string name="no_signal_airplane">No signal / Airplane mode</string><string name="searching_network">Searching for network…</string>
+    <string name="critical_battery_gps_paused">Critical battery: continuous GPS paused</string><string name="searching_network">Searching for network…</string>
     <string name="analysis_unavailable">Analysis temporarily unavailable</string>
     <string name="analysis_previous_result_format">Showing the last valid result (%1$s). It is not up to date. This is an internal app error, not a missing signal or a network anomaly.</string>
     <string name="analysis_no_previous_result">No valid result yet. This is an internal app error, not a missing signal or a network anomaly.</string>
@@ -121,7 +121,7 @@
     <string name="episode_promoted_format">Multi-signal episode: different families %1$s.</string>
     <string name="local_trust_title">LOCAL CELL CONFIDENCE</string>
     <string name="local_trust_format">%1$s · %2$d%%</string>
-    <string name="local_trust_progress">days %1$d/%2$d · clean samples %3$d/%4$d · observed (h): %5$d</string>
+    <string name="local_trust_progress">days %1$d/%2$d · clean samples %3$d/%4$d · first–last seen: %5$s</string>
     <string name="local_trust_ceiling">Revocable local evidence · epistemic ceiling 98%</string>
     <string name="trust_state_new">NEW</string><string name="trust_state_learning">LEARNING</string><string name="trust_state_established">ESTABLISHED</string><string name="trust_state_changed">CHANGED</string><string name="trust_state_quarantined">QUARANTINED</string><string name="trust_state_site_unverified">SITE UNVERIFIED</string>
     <string name="trust_desc_new">Not enough clean history yet; no legitimacy claim is made.</string>
@@ -607,4 +607,34 @@
         <item quantity="one">Route seen %1$d time</item>
         <item quantity="other">Route seen %1$d times</item>
     </plurals>
+    <!-- 3.2.0 (#62) — Stop and resume by the user -->
+    <string name="stop_monitoring_accessibility">Stop monitoring</string>
+    <string name="resume_monitoring_accessibility">Resume monitoring</string>
+    <string name="stop_monitoring_title">Stop monitoring?</string>
+    <string name="stop_monitoring_body">Nothing will be recorded and no alert will be raised until you resume. Opening the app will not start it again.</string>
+    <string name="monitoring_user_stopped_status">MONITORING STOPPED BY YOU</string>
+    <string name="monitoring_user_stopped_title">Monitoring is stopped</string>
+    <string name="monitoring_user_stopped_body">You stopped it. Nothing is being recorded and no alert will be raised until you resume.</string>
+    <string name="resume_after_update_title">The app was updated</string>
+    <string name="resume_after_update_body">Tap to resume monitoring.</string>
+    <!-- 3.2.0 (#64) — Why there are no cells -->
+    <string name="no_cells_airplane">Airplane mode: the radio is off</string>
+    <string name="no_cells_no_signal">No signal</string>
+    <string name="no_cells_location_off">Location is off — not recording</string>
+    <string name="no_cells_no_precise_location">Precise location permission missing — not recording</string>
+    <string name="no_cells_location_off_body">With Location off, Android does not give cell data to any app. Nothing is recorded and no alert can be raised until you turn it on.</string>
+    <string name="no_cells_no_precise_location_body">Without the precise location permission, Android does not give cell data to the app. Nothing is recorded and no alert can be raised until you grant it.</string>
+    <string name="open_location_settings">Location settings</string>
+    <string name="open_app_permissions">App permissions</string>
+    <string name="status_location_off">LOCATION IS OFF — NOT RECORDING</string>
+    <string name="status_no_precise_location">NO PRECISE LOCATION — NOT RECORDING</string>
+    <string name="status_airplane">AIRPLANE MODE</string>
+    <!-- 3.2.0 — Map link: the position leaves the app only after asking -->
+    <string name="map_open_title">Open this position on a map?</string>
+    <string name="map_open_body">The position of this record will be handed to another app. A map app on the phone can show it without a connection. The OpenStreetMap website receives the position over the Internet and it stays in the browser history.</string>
+    <string name="map_open_app">Map app</string>
+    <string name="map_open_web">OpenStreetMap website</string>
+    <string name="map_open_no_app">No map app can open this position.</string>
+    <!-- 3.2.0 (#63) — Export that could not be written -->
+    <string name="export_empty_removed">The export could not be written. The empty file was removed.</string>
 </resources>

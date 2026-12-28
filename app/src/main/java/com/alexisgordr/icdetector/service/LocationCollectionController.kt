@@ -347,6 +347,17 @@ internal class LocationCollectionController(
         true
     }
 
+    /**
+     * 3.2.0 — «Borrar historial» also forgets the last accepted position: it was left in the
+     * preferences, to full precision, after the history that contained it had been deleted. The next
+     * fix is accepted as the first one after an install (no reference to compare with).
+     */
+    fun forgetLastAccepted() = synchronized(referenceLock) {
+        lastAcceptedLocation = null
+        lastPersistedLocationTime = 0L
+        prefs.edit { remove(KEY_LAST_LOCATION) }
+    }
+
     private fun bootCount(): String? = try {
         android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
             .takeIf { it >= 0 }?.toString()

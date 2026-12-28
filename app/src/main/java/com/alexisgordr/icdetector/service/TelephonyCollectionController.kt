@@ -301,6 +301,16 @@ internal class TelephonyCollectionController(
     private fun systemLocationEnabled(): Boolean =
         try { locationManager?.isLocationEnabled ?: true } catch (_: Exception) { true }
 
+    /**
+     * 3.2.0 (#64) — For the "no cells" texts. Null when the state cannot be read: unlike the
+     * watchdog above (which supposes "on" so it keeps trying), the screen must not blame Location
+     * for something it does not know.
+     */
+    fun systemLocationEnabledOrNull(): Boolean? =
+        try { locationManager?.isLocationEnabled } catch (_: Exception) { null }
+
+    fun hasFineLocationPermission(): Boolean? = try { hasLocationPermission() } catch (_: Exception) { null }
+
     private fun hasPhonePermission() = ContextCompat.checkSelfPermission(
         context, Manifest.permission.READ_PHONE_STATE
     ) == PackageManager.PERMISSION_GRANTED

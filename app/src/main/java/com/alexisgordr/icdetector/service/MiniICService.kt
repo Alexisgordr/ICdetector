@@ -213,6 +213,22 @@ class MiniICService : Service() {
     // Dispatchers.Default. Es un indicador simple (una escritura, lecturas sin operación compuesta),
     // así que @Volatile basta para la visibilidad; el bucle también se para al cancelar el scope.
     @Volatile private var isServiceRunning = false
+
+    /**
+     * 3.2.0 (#62) — True once this service must do nothing more: blocked in onCreate, foreground
+     * start refused by Android, or stopped by the user. Android does not destroy a service while the
+     * activity keeps its connection, so the object can outlive its own shutdown: every entry point
+     * the activity can reach checks this first (before, they touched controllers that were never
+     * created, or kept collecting with no notification).
+     */
+    @Volatile private var inactive = false
+    /** [shutdownCollection] already ran (it must run once: user stop, start failure or onDestroy). */
+    private var shutDown = false
+
+    /** 3.2.0 (#64) — Why the last delivery had no cells; null while there is a serving cell. */
+    private val noCells = com.alexisgordr.icdetector.core.NoCellsCause.Tracker()
+    private val _noCellsCause = MutableStateFlow<com.alexisgordr.icdetector.core.NoCellsCause.Cause?>(null)
+    val noCellsCause: StateFlow<com.alexisgordr.icdetector.core.NoCellsCause.Cause?> = _noCellsCause
     
     private var lastGpsTriggerTime = 0L
 
@@ -332,6 +348,8 @@ class MiniICService : Service() {
     }
 
     fun forceRefresh() {
+        // 3.2.0 (#62) — Blocked, never started or stopped: nothing to refresh, nothing initialised.
+        if (inactive) return
         // 3.0 (#24) — La pantalla se vacía: un ciclo en curso no puede volver a pintarla. No es una
         // pérdida de señal (#20): la confirmación en curso no vuelve a empezar.
         collectionGeneration.lose(signalLost = false)
@@ -343,7 +361,7 @@ class MiniICService : Service() {
     fun setUiVisible(visible: Boolean) {
         val becameVisible = visible && !isUiVisible
         isUiVisible = visible
-        if (becameVisible && ::telephonyController.isInitialized) requestFreshCellInfo()
+        if (becameVisible && !inactive && ::telephonyController.isInitialized) requestFreshCellInfo()
     }
 
     // v2.10.8 — Las notificaciones salían en el idioma del sistema aunque la app estuviera en otro:
@@ -390,6 +408,7 @@ class MiniICService : Service() {
         // pantalla, un reinicio START_STICKY, otra app): sin decisión inicial, nada se recoge.
         if (!com.alexisgordr.icdetector.backup.FirstRun.allowsCollection(this)) {
             collectionBlocked = true
+            inactive = true
             Log.w("MiniIC", "Monitorización bloqueada: falta la decisión inicial o hay una restauración pendiente.")
             stopSelf()
             return
@@ -398,6 +417,7 @@ class MiniICService : Service() {
         // toca, no se recoge nada y la app lo explica (DatabaseGate). Antes, crash en bucle.
         if (!CellDbHelper.getInstance(this).openThroughGate()) {
             collectionBlocked = true
+            inactive = true
             Log.w("MiniIC", "Monitorización bloqueada: la base de datos es de una versión más nueva.")
             stopSelf()
             return
@@ -597,9 +617,16 @@ class MiniICService : Service() {
         }
         if (!foregroundStarted) {
             Log.e("MiniIC", "No se pudo iniciar el servicio en primer plano")
+            // 3.2.0 — With the activity bound, stopSelf() does not destroy the service: without
+            // this it went on collecting half-started (no notification, no wake lock, no GPS
+            // stream) as soon as the screen asked for a refresh.
+            inactive = true
+            shutdownCollection(drainWrites = false)
             stopSelf()
             return
         }
+        // 3.2.0 (#62) — A start that works means the user wants monitoring: forget an earlier Stop.
+        com.alexisgordr.icdetector.core.MonitoringControl.resume(MonitoringControlStore(this))
         // 3.1.0 (#42) — Para el arranque tras reiniciar (BootStart): el monitoreo está activado.
         prefs.edit { putBoolean(com.alexisgordr.icdetector.core.BootStart.PREF_MONITORING_ENABLED, true) }
 
@@ -667,9 +694,11 @@ class MiniICService : Service() {
                         withContext(Dispatchers.Main) {
                             onSignalLost()
                             _cellFlow.value = emptyList()
-                            updateNotificationText(getString(R.string.no_signal_airplane), kind = com.alexisgordr.icdetector.core.MonitoringNotificationText.TextKind.NO_SIGNAL)
+                            publishNoCells(com.alexisgordr.icdetector.core.NoCellsCause.Cause.AIRPLANE)
                         }
-                        appendLog("[SYS]", "⚠️ Modo Avión activo. Suspendiendo escaneo.")
+                        // 3.2.0 — Once per episode. It was written on every pass of the loop (every
+                        // 1–10 s), and in under a minute the 40-line terminal held nothing else.
+                        if (!wasAirplaneModeOn) appendLog("[SYS]", "⚠️ Modo Avión activo. Suspendiendo escaneo.")
                         wasAirplaneModeOn = true
                     } else {
                         if (wasAirplaneModeOn) {
@@ -738,7 +767,12 @@ class MiniICService : Service() {
                 // Un error al borrar se informa como tal, no como restauración (HistoryClear).
                 outcome = com.alexisgordr.icdetector.core.HistoryClear.run(writeGate, scope, historyWriteDispatcher) { dbHelper.clear() }
             }
-            withContext(Dispatchers.Main) { forgetHistoryDerivedState() }
+            withContext(Dispatchers.Main) {
+                forgetHistoryDerivedState()
+                // 3.2.0 — Only when the history really was deleted: the last accepted position
+                // stayed in the preferences after the rows that contained it were gone.
+                if (outcome == com.alexisgordr.icdetector.core.HistoryClear.Outcome.Cleared) locationController.forgetLastAccepted()
+            }
         }
         appendLog("[SYS]", com.alexisgordr.icdetector.core.HistoryClear.logLine(outcome))
     }
@@ -878,14 +912,71 @@ class MiniICService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_STOP) {
-            // 3.1.0 (#42) — Detenido por el usuario: no se vuelve a arrancar tras un reinicio.
-            getSharedPreferences("miniic_prefs", MODE_PRIVATE).edit {
-                putBoolean(com.alexisgordr.icdetector.core.BootStart.PREF_MONITORING_ENABLED, false)
-            }
-            stopSelf()
+            stopByUser()
             return START_NOT_STICKY
         }
         return START_STICKY
+    }
+
+    /**
+     * 3.2.0 (#62) — «Detener», from the notification (ACTION_STOP) or from the app.
+     *
+     * Before, the service only asked Android to stop it. With the main screen open, or just kept in Recents, the
+     * activity is still bound, Android keeps the service alive and nothing visible happened: the
+     * loop went on and the notification was repainted. Now the service stops BY ITSELF, whatever
+     * is bound to it: it leaves the foreground (the notification goes away), stops every source,
+     * finishes the writes already queued and remembers the decision so nothing restarts it
+     * ([com.alexisgordr.icdetector.core.MonitoringControl]). The activity, if alive, unbinds when it
+     * sees that state.
+     */
+    fun stopByUser() {
+        // 3.1.0 (#42) — Detenido por el usuario: no se vuelve a arrancar tras un reinicio.
+        getSharedPreferences("miniic_prefs", MODE_PRIVATE).edit {
+            putBoolean(com.alexisgordr.icdetector.core.BootStart.PREF_MONITORING_ENABLED, false)
+        }
+        com.alexisgordr.icdetector.core.MonitoringControl.stop(MonitoringControlStore(this))
+        if (!inactive) appendLog("[SYS]", com.alexisgordr.icdetector.core.MonitoringControl.STOPPED_LINE)
+        inactive = true
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+        shutdownCollection(drainWrites = true)
+        stopSelf()
+    }
+
+    /**
+     * 3.2.0 (#62) — Everything onDestroy used to release, callable before the service is destroyed
+     * and safe when onCreate did not finish. Runs once. With [drainWrites] the rows already queued
+     * are written before the scope is cancelled (a plain cancel discards the ones not started).
+     */
+    private fun shutdownCollection(drainWrites: Boolean) {
+        if (shutDown) return
+        shutDown = true
+        isServiceRunning = false
+        try {
+            getSharedPreferences(LocaleController.PREFS, MODE_PRIVATE)
+                .unregisterOnSharedPreferenceChangeListener(languageListener)
+        } catch (_: Exception) {}
+        if (::locationController.isInitialized) locationController.destroy()
+        if (::telephonyController.isInitialized) telephonyController.destroy()
+        screenReceiver?.let {
+            try { unregisterReceiver(it) } catch (_: Exception) {}
+        }
+        screenReceiver = null
+        if (::collectionPower.isInitialized) releaseCollectionWakeLock()
+        toneGenerator?.release()
+        toneGenerator = null
+        // The screen must not keep showing the last cell as if it were live.
+        collectionGeneration.lose(signalLost = false)
+        _cellFlow.value = emptyList()
+        _noCellsCause.value = null
+        noCells.reset()
+        if (drainWrites) {
+            scope.launch {
+                try { writeGate.closeAndDrain(USER_STOP_DRAIN_MS) } catch (_: Exception) {}
+                scope.cancel()
+            }
+        } else {
+            scope.cancel()
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -903,17 +994,47 @@ class MiniICService : Service() {
         super.onDestroy()
         // Bloqueado en onCreate: no se inicializó nada que haya que cerrar.
         if (collectionBlocked) return
-        isServiceRunning = false
-        getSharedPreferences(LocaleController.PREFS, MODE_PRIVATE)
-            .unregisterOnSharedPreferenceChangeListener(languageListener)
-        scope.cancel()
-        toneGenerator?.release()
-        locationController.destroy()
-        telephonyController.destroy()
-        screenReceiver?.let {
-            try { unregisterReceiver(it) } catch (_: Exception) {}
+        inactive = true
+        // 3.2.0 (#62) — Same release as a user stop; a no-op if that already ran.
+        shutdownCollection(drainWrites = false)
+    }
+
+    /** 3.2.0 (#64) — Cause of an empty delivery, read now. Unknown states are not blamed. */
+    private fun resolveNoCellsCause(): com.alexisgordr.icdetector.core.NoCellsCause.Cause {
+        val airplaneOn = try {
+            Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0
+        } catch (_: Exception) { false }
+        return com.alexisgordr.icdetector.core.NoCellsCause.resolve(
+            airplaneOn = airplaneOn,
+            locationEnabled = telephonyController.systemLocationEnabledOrNull(),
+            hasFineLocation = telephonyController.hasFineLocationPermission()
+        )
+    }
+
+    /**
+     * 3.2.0 (#64) — No serving cell: the notification, the screen and the terminal say why. Each
+     * change of cause is logged once (no coordinates, no cell identities). A change repaints the
+     * notification at once; the same cause again goes through the usual 2 s throttle.
+     */
+    private fun publishNoCells(cause: com.alexisgordr.icdetector.core.NoCellsCause.Cause) {
+        if (inactive) return
+        val changed = _noCellsCause.value != cause
+        noCells.onNoCells(cause, SystemClock.elapsedRealtime()).forEach { appendLog("[SYS]", it) }
+        _noCellsCause.value = cause
+        notificationController.noCellsCause = cause
+        updateNotificationText(
+            getString(ServiceNotificationController.noCellsText(cause)), force = changed,
+            kind = com.alexisgordr.icdetector.core.MonitoringNotificationText.TextKind.NO_SIGNAL
+        )
+    }
+
+    /** 3.2.0 (#64) — A delivery with cells closes the episode; after a blocked gap, its length is logged. */
+    private fun noCellsEnded() {
+        noCells.onCells(SystemClock.elapsedRealtime())?.let { appendLog("[SYS]", it) }
+        if (_noCellsCause.value != null) {
+            _noCellsCause.value = null
+            notificationController.noCellsCause = null
         }
-        releaseCollectionWakeLock()
     }
 
     private fun processCellInfo(
@@ -971,9 +1092,13 @@ class MiniICService : Service() {
                 // 3.0 (#24) — Una pérdida de señal invalida el ciclo que aún esté analizando.
                 onSignalLost()
                 _cellFlow.value = emptyList()
-                updateNotificationText(getString(R.string.no_signal_airplane), kind = com.alexisgordr.icdetector.core.MonitoringNotificationText.TextKind.NO_SIGNAL)
+                // 3.2.0 (#64) — An empty list is not always "no signal": with Location off, or
+                // without the precise-location permission, Android hides the cells. Say which.
+                publishNoCells(resolveNoCellsCause())
                 return
             }
+            // 3.2.0 (#64) — Cells again: close the "no cells" episode and log the gap once.
+            noCellsEnded()
 
             // v2.10.4 — Una sola celda servidora, elegida por el estado de conexión que declara el
             // módem (PRIMARY_SERVING) y, si no lo declara, la primera registrada. Se coloca en la
@@ -2118,6 +2243,8 @@ class MiniICService : Service() {
         // 3.0 — El texto se resuelve con el estado de salud en CADA actualización: mientras el
         // análisis no esté disponible, ningún otro texto (salvo falta de señal) lo sustituye. Se lee
         // del StateFlow, seguro desde cualquier hilo.
+        // 3.2.0 (#62) — Stopped: a cycle that was still running must not post the notification again.
+        if (inactive) return
         val now = System.currentTimeMillis()
         val resolved = monitoringNotificationText.next(
             requested = text, kind = kind, force = force,
@@ -2151,6 +2278,8 @@ class MiniICService : Service() {
         const val ALERT_CHANNEL_ID = ServiceNotificationController.ALERT_CHANNEL_ID
         const val NOTIFICATION_ID = ServiceNotificationController.NOTIFICATION_ID
         const val ACTION_STOP = "com.alexisgordr.icdetector.STOP"
+        /** 3.2.0 (#62) — Longest wait for queued writes when the user stops monitoring. */
+        const val USER_STOP_DRAIN_MS = 5_000L
         // Ciclos consecutivos de sospecha necesarios para confirmar una alarma.
         private const val CONFIRMATION_CYCLES = 3
         private const val INTENSIVE_MONITORING_TAIL_MS = 60_000L

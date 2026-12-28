@@ -67,6 +67,32 @@ internal class ServiceNotificationController(
         )
     }
 
+    /**
+     * 3.2.0 (#64) — Why there are no cells right now (null with a serving cell). With Location off or
+     * without the precise-location permission the notification offers the settings screen that fixes it.
+     */
+    @Volatile var noCellsCause: com.alexisgordr.icdetector.core.NoCellsCause.Cause? = null
+
+    /** Settings screen that fixes [cause], or null when there is nothing to fix there. */
+    private fun fixAction(cause: com.alexisgordr.icdetector.core.NoCellsCause.Cause?): Pair<Int, PendingIntent>? {
+        if (cause == null) return null
+        val (label, intent) = when (cause) {
+            com.alexisgordr.icdetector.core.NoCellsCause.Cause.LOCATION_OFF ->
+                R.string.open_location_settings to Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+            com.alexisgordr.icdetector.core.NoCellsCause.Cause.NO_PRECISE_LOCATION ->
+                R.string.open_app_permissions to Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", context.packageName, null)
+                )
+            else -> return null
+        }
+        val pending = PendingIntent.getActivity(
+            context, FIX_ACTION_REQUEST_BASE + cause.ordinal, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return label to pending
+    }
+
     fun foregroundNotification(text: String): Notification {
         val openApp = PendingIntent.getActivity(
             context,
@@ -80,6 +106,7 @@ internal class ServiceNotificationController(
             Intent(context, serviceClass).apply { action = MiniICService.ACTION_STOP },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val fix = fixAction(noCellsCause)
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setContentTitle(
                 context.getString(
@@ -100,6 +127,7 @@ internal class ServiceNotificationController(
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, context.getString(R.string.stop), stopService)
+            .apply { if (fix != null) addAction(android.R.drawable.ic_menu_manage, context.getString(fix.first), fix.second) }
             .build()
     }
 
@@ -237,6 +265,17 @@ internal class ServiceNotificationController(
          * 3.1.0 (#42) — El servicio en primer plano no pudo arrancar. Notificación normal (no de
          * primer plano, que es justo lo que falló) en el canal de monitoreo, que abre la app.
          */
+        /** 3.2.0 (#64) — Request codes of the "fix it in Settings" actions (base + cause ordinal). */
+        private const val FIX_ACTION_REQUEST_BASE = 40
+
+        /** 3.2.0 (#64) — Text of the monitoring notification while there are no cells, by cause. */
+        fun noCellsText(cause: com.alexisgordr.icdetector.core.NoCellsCause.Cause): Int = when (cause) {
+            com.alexisgordr.icdetector.core.NoCellsCause.Cause.AIRPLANE -> R.string.no_cells_airplane
+            com.alexisgordr.icdetector.core.NoCellsCause.Cause.LOCATION_OFF -> R.string.no_cells_location_off
+            com.alexisgordr.icdetector.core.NoCellsCause.Cause.NO_PRECISE_LOCATION -> R.string.no_cells_no_precise_location
+            com.alexisgordr.icdetector.core.NoCellsCause.Cause.NO_SIGNAL -> R.string.no_cells_no_signal
+        }
+
         fun notifyMonitoringStopped(context: Context, preferences: android.content.SharedPreferences) {
             val localized = LocaleController.localizedContext(context)
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -269,7 +308,15 @@ internal class ServiceNotificationController(
          * [com.alexisgordr.icdetector.core.BootStart.EXTRA_RESUME_AFTER_BOOT] y la actividad reanuda
          * el monitoreo. No se arranca ningún servicio desde aquí.
          */
-        fun notifyResumeAfterBoot(context: Context) {
+        fun notifyResumeAfterBoot(context: Context) = notifyResume(context, R.string.resume_after_boot_title, R.string.resume_after_boot_body)
+
+        /**
+         * 3.2.0 — «The app was updated — tap to resume monitoring». Same notification id and intent as
+         * the reboot notice: whichever comes last is the one shown, and opening the app resumes.
+         */
+        fun notifyResumeAfterUpdate(context: Context) = notifyResume(context, R.string.resume_after_update_title, R.string.resume_after_update_body)
+
+        private fun notifyResume(context: Context, title: Int, body: Int) {
             val localized = LocaleController.localizedContext(context)
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
             manager.createNotificationChannel(
@@ -283,8 +330,8 @@ internal class ServiceNotificationController(
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setContentTitle(localized.getString(R.string.resume_after_boot_title))
-                .setContentText(localized.getString(R.string.resume_after_boot_body))
+                .setContentTitle(localized.getString(title))
+                .setContentText(localized.getString(body))
                 .setSmallIcon(R.drawable.ic_stat_icdetector)
                 .setContentIntent(resume)
                 .setAutoCancel(true)

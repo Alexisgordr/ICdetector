@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -73,20 +74,22 @@ fun HistoryPanel(
     initialTab: String? = null,
     onBack: () -> Unit
 ) {
+    // 3.2.0 (#63) — The open tab is rememberSaveable: after a recreation the tab that launched a
+    // file picker is composed again and receives the result (before: a 0-byte export, no message).
     var items by remember { mutableStateOf<List<HistoryRecord>>(emptyList()) }
     var totalRecordCount by remember { mutableIntStateOf(0) }
     var incidents by remember { mutableStateOf<List<IncidentRecord>>(emptyList()) }
-    var showIncidents by remember { mutableStateOf(false) }
-    var showForensics by remember { mutableStateOf(false) }
-    var showTopology by remember { mutableStateOf(false) }
+    var showIncidents by rememberSaveable { mutableStateOf(false) }
+    var showForensics by rememberSaveable { mutableStateOf(false) }
+    var showTopology by rememberSaveable { mutableStateOf(false) }
     // v2.5 — Pestaña de geometría: grafo de handovers sobre las posiciones observadas por este
     // propio teléfono, sin mapas ni bases externas. Ver GeometryScreen.
-    var showGeometry by remember { mutableStateOf(false) }
+    var showGeometry by rememberSaveable { mutableStateOf(false) }
     // v2.10.4 — Pestaña de contexto de radio. Ver RadioScreen.
-    var showRadio by remember { mutableStateOf(false) }
+    var showRadio by rememberSaveable { mutableStateOf(false) }
     // 3.0 — Pestaña Perfil local: evaluaciones guardadas del perfil local (LocalProfileHistoryPanel).
     // Visible con la opción experimental activada, que controla lo que se muestra del perfil.
-    var showProfile by remember { mutableStateOf(initialTab == "profile") }
+    var showProfile by rememberSaveable { mutableStateOf(initialTab == "profile") }
     val historyContext = LocalContext.current
     val profileTabVisible = remember {
         showProfile || historyContext.getSharedPreferences("miniic_prefs", android.content.Context.MODE_PRIVATE)
@@ -541,7 +544,7 @@ private fun TopologyPanel(
             exportMessage = context.getString(R.string.topology_exporting)
             val result = withContext(Dispatchers.IO) {
                 // v2.10.6 — Exporta todas las rutas guardadas (antes, como mucho 250).
-                runCatching { TopologyExporter.export(context, dbHelper.getAllCellTransitions(), uri) }
+                ExportUtils.cleaningUp(context, uri) { TopologyExporter.export(context, dbHelper.getAllCellTransitions(), uri) }
             }
             exportMessage = if (result.isSuccess) context.getString(R.string.topology_exported) else
                 context.getString(R.string.export_error_format, result.exceptionOrNull()?.message.toString())
@@ -550,7 +553,7 @@ private fun TopologyPanel(
     val stableSiteExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if(uri!=null) scope.launch {
             exportMessage=context.getString(R.string.stable_site_exporting)
-            val result=withContext(Dispatchers.IO){runCatching{StableSiteExporter.export(context,dbHelper,uri)}}
+            val result=withContext(Dispatchers.IO){ExportUtils.cleaningUp(context,uri){StableSiteExporter.export(context,dbHelper,uri)}}
             exportMessage=if(result.isSuccess)context.getString(R.string.stable_site_exported) else context.getString(R.string.export_error_format, result.exceptionOrNull()?.message.toString())
         }
     }
@@ -578,7 +581,7 @@ private fun TopologyPanel(
         dismissButton = { TextButton(onClick = { confirmStableSiteExport = false }) { Text(stringResource(R.string.cancel)) } }
     )
     // 3.0 — Consulta de Stable-Site integrada en Topología (StableSitePanel); la flecha vuelve aquí.
-    var showStableSite by remember { mutableStateOf(false) }
+    var showStableSite by rememberSaveable { mutableStateOf(false) }
     if (showStableSite) {
         StableSitePanel(dbHelper, modifier) { showStableSite = false }
         return
@@ -873,15 +876,26 @@ private fun ForensicCaseList(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var selectedForExport by remember { mutableStateOf<ForensicCase?>(null) }
+    // 3.2.0 (#63) — The id, saveable: the case object did not survive a recreation and the export
+    // then did nothing with the file already created.
+    var selectedForExportId by rememberSaveable { mutableStateOf<Long?>(null) }
     var confirmExport by remember { mutableStateOf(false) }
     var exportMessage by remember { mutableStateOf<String?>(null) }
     var selectedForDelete by remember { mutableStateOf<ForensicCase?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        val selected = selectedForExport
-        if (uri != null && selected != null) scope.launch {
+        val selectedId = selectedForExportId
+        if (uri != null && selectedId != null) scope.launch {
+            // After a recreation the list may not be loaded yet: read the case by its id.
+            val selected = cases.firstOrNull { it.id == selectedId } ?: withContext(Dispatchers.IO) {
+                runCatching { dbHelper.getForensicCases().firstOrNull { it.id == selectedId } }.getOrNull()
+            }
+            if (selected == null) {
+                withContext(Dispatchers.IO) { ExportUtils.removeIfEmpty(context, uri) }
+                exportMessage = context.getString(R.string.export_empty_removed)
+                return@launch
+            }
             exportMessage = context.getString(R.string.forensic_exporting_format, selected.caseCode)
-            val result = withContext(Dispatchers.IO) { runCatching { ForensicExporter.export(context, dbHelper, selected, uri) } }
+            val result = withContext(Dispatchers.IO) { ExportUtils.cleaningUp(context, uri) { ForensicExporter.export(context, dbHelper, selected, uri) } }
             exportMessage = if (result.isSuccess) context.getString(R.string.forensic_exported) else context.getString(R.string.export_error_format, result.exceptionOrNull()?.message.toString())
         }
     }
@@ -891,7 +905,7 @@ private fun ForensicCaseList(
         text = { Text(stringResource(R.string.forensic_privacy_warning)) },
         confirmButton = { TextButton(onClick = {
             confirmExport = false
-            selectedForExport?.let { launcher.launch("${it.caseCode}.zip") }
+            cases.firstOrNull { it.id == selectedForExportId }?.let { launcher.launch("${it.caseCode}.zip") }
         }) { Text(stringResource(R.string.export)) } },
         dismissButton = { TextButton(onClick = { confirmExport = false }) { Text(stringResource(R.string.cancel)) } }
     )
@@ -947,7 +961,7 @@ private fun ForensicCaseList(
                         Text("${fc.createdAt} → ${fc.closedAt ?: stringResource(R.string.case_in_progress)}", color = Color(0xFF777777), fontFamily = FontFamily.Monospace, fontSize = 9.sp)
                         if (fc.state == ForensicCaseState.READY || fc.state == ForensicCaseState.INTERRUPTED) {
                             OutlinedButton(onClick = {
-                                selectedForExport = fc
+                                selectedForExportId = fc.id
                                 confirmExport = true
                             }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp)) {
                                 Icon(Icons.Default.Share, null, Modifier.size(14.dp)); Spacer(Modifier.width(6.dp))

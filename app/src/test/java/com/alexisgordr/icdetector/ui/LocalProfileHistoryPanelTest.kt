@@ -41,7 +41,7 @@ class LocalProfileHistoryPanelTest {
 
     @Test fun `the tab follows the experimental option and Settings opens it`() {
         val history = ui("HistoryScreen.kt")
-        assertTrue(history.contains("var showProfile by remember { mutableStateOf(initialTab == \"profile\") }"))
+        assertTrue(history.contains("var showProfile by rememberSaveable { mutableStateOf(initialTab == \"profile\") }"))
         assertTrue(history.contains("showProfile || historyContext.getSharedPreferences(\"miniic_prefs\""))
         assertTrue(history.contains("if (profileTabVisible) {"))
         assertTrue(history.contains("showProfile = tab == \"profile\""))
