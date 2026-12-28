@@ -12,8 +12,17 @@ import org.junit.Test
 class ProductionPipelineRegressionTest {
     private fun serving() = CellData(
         isRegistered = true, networkType = "5G NR (NSA)", cellId = "100", mnc = "07",
-        tac = "31601", dbm = -60, mcc = "214", radioTech = RadioTech.LTE,
+        tac = "31601", dbm = -60, mcc = "208", radioTech = RadioTech.LTE,
         arfcn = 1500, pci = 10
+    )
+
+    /**
+     * 3.2.0 (#44) — The serving cell is dominant (H2, H7) AND announces another country without
+     * roaming (H3): two kinds of evidence. A dominant cell alone no longer crosses the threshold.
+     */
+    private val service = com.alexisgordr.icdetector.models.ServiceStateSnapshot(
+        timestampMs = 1L, state = com.alexisgordr.icdetector.models.ServiceRegistrationState.IN_SERVICE,
+        roaming = false, operatorNumeric = "20801", simOperator = "21407"
     )
 
     private fun neighbor() = CellData(
@@ -29,7 +38,8 @@ class ProductionPipelineRegressionTest {
             val analyzed = ThreatAnalyzer.analyzeThreats(
                 active = serving(), neighbors = listOf(neighbor()),
                 cellChangeHistory = emptyList(),
-                currentLocation = null
+                currentLocation = null,
+                serviceState = service
             )
             val trusted = LocalCellTrustEngine.apply(analyzed, LocalCellTrustEvidence())
             val correlated = episode.apply(trusted, token * 3_000L, true).cell

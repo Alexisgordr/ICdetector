@@ -644,4 +644,6 @@
     <string name="map_open_no_app">Ninguna app de mapas puede abrir esta posición.</string>
     <!-- 3.2.0 (#63) — Exportación que no se pudo escribir -->
     <string name="export_empty_removed">No se pudo escribir la exportación. Se ha borrado el archivo vacío.</string>
+    <!-- 3.2.0 (#44) -->
+    <string name="score_group_note">Varias reglas falladas describen un mismo hecho (mismo grupo): la puntuación solo resta la mayor de cada grupo.</string>
 </resources>

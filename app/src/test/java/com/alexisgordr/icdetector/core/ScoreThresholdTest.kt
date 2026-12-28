@@ -31,8 +31,10 @@ class ScoreThresholdTest {
         val analyzer = src("core/ThreatAnalyzer.kt")
         val h3 = analyzer.substringAfter("reasons.add(mccResult.failReason ?: MccConsistencyRule.REASON_PREFIX)").substringBefore("}")
         val h15 = analyzer.substringAfter("StoredReasons.H15_REASON)").substringBefore("}")
-        assertTrue(h3.contains("score -= 30"))
-        assertTrue(h15.contains("score -= 30"))
+        assertTrue(h3.contains("penalize(HeuristicCatalog.MCC_CONSISTENCY, 30)"))
+        assertTrue(h15.contains("penalize(HeuristicCatalog.RF_STABILITY, 30)"))
+        // 3.2.0 (#44) — Y es el máximo de cualquier regla: ninguna cruza sola.
+        assertEquals(30, ScoreModel.MAX_GROUP_PENALTY)
         assertFalse("100 - 30 queda en la frontera, no por debajo", ScoreThreshold.isBelow(100 - 30))
         val manual = listOf(File("MANUAL.md"), File("../MANUAL.md")).first { it.exists() }.readText()
         assertTrue(manual.contains("This is a design decision that has not been validated yet"))

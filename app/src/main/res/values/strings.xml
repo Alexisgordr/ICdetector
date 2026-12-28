@@ -637,4 +637,6 @@
     <string name="map_open_no_app">No map app can open this position.</string>
     <!-- 3.2.0 (#63) — Export that could not be written -->
     <string name="export_empty_removed">The export could not be written. The empty file was removed.</string>
+    <!-- 3.2.0 (#44) -->
+    <string name="score_group_note">Several failed rules describe the same fact (same group): only the largest of each group is subtracted from the score.</string>
 </resources>

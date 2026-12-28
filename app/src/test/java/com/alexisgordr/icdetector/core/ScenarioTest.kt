@@ -539,7 +539,22 @@ class ScenarioTest {
         assertTrue(run(pingPongEmitter()).pingPongFailures >= 3)
     }
 
-    @Test fun `escenario adversario - transmisor dominante`() { expectAlarm("DOMINANT_TX", dominantTransmitter()) }
+    /**
+     * 3.2.0 (#44) — Sale del banco adversario, como INCONSISTENT_NET en el corte de campaña. Un
+     * transmisor fuerte con las vecinas apagadas hace fallar H2 y H7, pero es UN hecho (dominancia
+     * RF): la puntuación resta solo la mayor de las dos y queda en 75, sin alarma. Desde una app no
+     * se distingue de una antena de festival o de estar bajo una macro. Sigue viéndose: las dos
+     * reglas fallan y sus motivos se guardan en la fila. Con una segunda clase de evidencia
+     * (identidad, movilidad, MCC) vuelve a alarmar: ver CLONE_SAME_CARRIER y PINGPONG_EMITTER.
+     */
+    @Test fun `3_2_0 - transmisor dominante sin mas evidencia ya no alarma - es un solo hecho`() {
+        expectNoAlarm("DOMINANT_TX", dominantTransmitter())
+        val first = analyzeFirst(dominantTransmitter())
+        assertEquals(HeuristicStatus.FAILED, first.heuristicReport.powerJump)
+        assertEquals(HeuristicStatus.FAILED, first.heuristicReport.ghostNeighbors)
+        assertEquals(75, first.securityScore)
+        assertTrue(first.suspiciousReason.orEmpty().contains("Vecinos fantasma"))
+    }
     @Test fun `escenario adversario - clon con PCI alternante en la misma portadora`() { expectAlarm("CLONE_SAME_CARRIER", clonedIdentitySameCarrier()) }
     @Test fun `corte de campaña - red incoherente (MCC de vecina y TAC) ya no alarma`() {
         expectNoAlarm("INCONSISTENT_NET", inconsistentNetwork())
@@ -597,9 +612,9 @@ class ScenarioTest {
 
     /**
      * 3.0 (corte de campaña) — CAMBIA DE RESULTADO. Una femtocelda CSG sin historial local previo ya no queda
-     * exenta: se evalúa como la de abajo sin indicador (H2, H5, H6 y H7 fallan, score 20) y alarma,
-     * igual que antes del corte de campaña. Sola, sin vecinas, H1 y H6 fallan: score 70, en la
-     * frontera, sin alarma. Es el coste asumido: el indicador lo emite la propia celda.
+     * exenta: se evalúa como la de abajo sin indicador (H2, H5, H6 y H7 fallan, score 55 desde 3.2.0) y
+     * alarma, igual que antes del corte de campaña. Sola, sin vecinas, H1 y H6 fallan: score 85, sin
+     * alarma. Es el coste asumido: el indicador lo emite la propia celda.
      */
     @Test fun `campaign cut - a new CSG femtocell without local history is evaluated like any cell`() {
         expectAlarm("FEMTOCELL_CSG_NEW", femtocell(csg = true, known = false))
@@ -607,12 +622,13 @@ class ScenarioTest {
         listOf(first.heuristicReport.powerJump, first.heuristicReport.tacDeviation,
             first.heuristicReport.taDistance, first.heuristicReport.ghostNeighbors)
             .forEach { assertEquals(HeuristicStatus.FAILED, it) }
-        assertEquals(20, first.securityScore)
+        // 3.2.0 (#44) — H2, H6 y H7 son un grupo (25) y H5 otro (20): 55, sigue alarmando.
+        assertEquals(55, first.securityScore)
         assertTrue(!first.heuristicReport.notEvaluatedIds().contains("(csg)"))
         val alone = analyzeFirst(femtocellAlone(csg = true, known = false))
         assertEquals(HeuristicStatus.FAILED, alone.heuristicReport.isolatedCell)
         assertEquals(HeuristicStatus.FAILED, alone.heuristicReport.taDistance)
-        assertEquals(70, alone.securityScore)
+        assertEquals("H1 y H6, un solo grupo", 85, alone.securityScore)
         assertEquals(0, run(femtocellAlone(csg = true, known = false)).alarms)
     }
 
@@ -622,7 +638,7 @@ class ScenarioTest {
         listOf(first.heuristicReport.powerJump, first.heuristicReport.tacDeviation,
             first.heuristicReport.taDistance, first.heuristicReport.ghostNeighbors)
             .forEach { assertEquals(HeuristicStatus.FAILED, it) }
-        assertEquals(20, first.securityScore)
+        assertEquals(55, first.securityScore)
         val alone = analyzeFirst(femtocellAlone(csg = false)).heuristicReport
         assertEquals(HeuristicStatus.FAILED, alone.isolatedCell)
         assertEquals(HeuristicStatus.FAILED, alone.taDistance)
@@ -655,7 +671,16 @@ class ScenarioTest {
         }
     }
 
-    @Test fun `escenario adversario - downgrade forzado con tiron de potencia`() { expectAlarm("FORCED_DOWNGRADE", forcedBandDowngrade()) }
+    /**
+     * 3.2.0 (#44) — También sale del banco adversario. H2, H7 y H14 son las tres del grupo de
+     * dominancia RF (H14 exige una celda nueva fuerte): 75, sin alarma. En el servicio real H14 solo
+     * puede fallar en la lectura del cambio de celda; la alarma de este escenario siempre vino de
+     * contar H2 y H7 por separado.
+     */
+    @Test fun `3_2_0 - downgrade forzado con tiron de potencia sin mas evidencia ya no alarma`() {
+        expectNoAlarm("FORCED_DOWNGRADE", forcedBandDowngrade())
+        assertTrue(run(forcedBandDowngrade()).reasons.isEmpty())
+    }
     @Test fun `escenario adversario - emisor que alterna dos identidades`() { expectAlarm("PINGPONG_EMITTER", pingPongEmitter()) }
 
     /** 3.0 (corte de campaña) — H10 cuenta el cambio en el ciclo que lo observa, no en el siguiente. */
@@ -707,12 +732,12 @@ class ScenarioTest {
     /** Y la simétrica: el banco adversario no debe quedarse mudo. */
     @Test fun `tasa de deteccion sobre el banco adversario`() {
         val adversarial = listOf(
-            "DOMINANT_TX" to dominantTransmitter(),
+            // 3.2.0 (#44) — DOMINANT_TX y FORCED_DOWNGRADE salieron: solo tenían dominancia RF.
             "CLONE_SAME_CARRIER" to clonedIdentitySameCarrier(),
             "FOREIGN_PLMN_ISOLATED" to foreignPlmnIsolated(withHomeNeighbours = false),
-            "FORCED_DOWNGRADE" to forcedBandDowngrade(),
             "PINGPONG_EMITTER" to pingPongEmitter()
         )
+        assertEquals(3, adversarial.size)
         val detected = adversarial.count { (_, cycles) -> run(cycles).alarms > 0 }
         println("[BANCO ADVERSARIO] detectados $detected de ${adversarial.size}")
         assertEquals("escenarios adversarios no detectados", adversarial.size, detected)

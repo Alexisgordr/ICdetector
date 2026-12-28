@@ -22,9 +22,9 @@ import org.junit.Test
  * from the list in issue #56 on top of 3.1.8, with the same environments.
  *
  *  - 12 SAFE environments: zero alarms, at most one rule failed in any reading, score 75 or more.
- *  - 5 EXPLORATORY environments: each pins what the engine does TODAY, right or wrong. Three of them
- *    alarm because two rules of the same evidence group are both subtracted (issue #44); their
- *    assertions are meant to change when #44 lands, and only then.
+ *  - 5 EXPLORATORY environments: each pins what the engine does, right or wrong. Three of them
+ *    alarmed until 3.1.8 because two rules of the same evidence group were both subtracted; since
+ *    the one decision model of 3.2.0 (issue #44, [ScoreModel]) they do not, and are pinned so.
  *
  * Why H14 "did not fire" in the stadium case of the first bench (question asked in #56): see
  * `stadium pushed to 800 MHz - why H14 fires or not`. Short answer: a cell built without its radio
@@ -302,31 +302,35 @@ class EnvironmentScenarioTest {
     }
 
     /**
-     * 3-5. The three environments that alarm TODAY because two rules of the RF-dominance group are
-     * both subtracted for what is one physical fact (issue #44). Pinned as they are, so that the
-     * change of #44 shows up here and nowhere by accident.
+     * 3-5. The three environments that alarmed until 3.1.8 because two rules of the RF-dominance
+     * group were both subtracted for what is one physical fact (issue #44): 55, 67 and 65 points.
+     * With the one decision model only the larger penalty of the group counts. Both rules still fail
+     * and are stored with their reasons; there is no alarm.
      */
-    @Test fun `exploratory - festival antenna with dead macros alarms today (H2 + H7, issue 44)`() {
+    @Test fun `festival antenna with dead macros - H2 and H7 are one fact, no alarm (issue 44)`() {
         val r = harness.run((1..6).map { Step(lte(cid = otherSite, dbm = -60, pci = 41), macros(-112, -115)) })
         assertEquals(setOf("H2", "H7"), r.failedRules)
-        assertEquals(55, r.minScore)
-        assertTrue(r.alarms > 0)
+        assertEquals(75, r.minScore)
+        assertEquals(0, r.alarms)
+        assertEquals(0, r.promotions)
     }
 
-    @Test fun `exploratory - rural power boost alarms today (H1 + H13, issue 44)`() {
+    @Test fun `rural power boost - H1 and H13 are one fact, no alarm (issue 44)`() {
         val rural = SignalBaseline(sampleCount = 60, meanDbm = -96.0, stdDevDbm = 4.0, minDbm = -105, maxDbm = -87, p95Dbm = -89, p99Dbm = -87)
         val r = harness.run((1..6).map { Step(lte(cid = homeSectorA, dbm = -72), emptyList(), signalBaseline = rural) })
         assertEquals(setOf("H1", "H13"), r.failedRules)
-        assertEquals(67, r.minScore)
-        assertTrue(r.alarms > 0)
+        assertEquals(82, r.minScore)
+        assertEquals(0, r.alarms)
+        assertEquals(0, r.promotions)
     }
 
-    @Test fun `exploratory - mall small cell with timing advance alarms today (H2 + H6, issue 44)`() {
+    @Test fun `mall small cell with timing advance - H2 and H6 are one fact, no alarm (issue 44)`() {
         val r = harness.run((1..6).map {
             Step(lte(cid = "79371796", dbm = -55, pci = 76, ta = 0, taUnit = TimingAdvanceUnit.LTE_INDEX), macros(-92, -97))
         })
         assertEquals(setOf("H2", "H6"), r.failedRules)
-        assertEquals(65, r.minScore)
-        assertTrue(r.alarms > 0)
+        assertEquals(80, r.minScore)
+        assertEquals(0, r.alarms)
+        assertEquals(0, r.promotions)
     }
 }

@@ -791,6 +791,12 @@ fun SecurityScorePanel(active: CellData, dbmHistory: List<Int>, geoHistory: List
                                 stringResource(R.string.evaluation_short_format, active.heuristicReport.evaluatedCount, active.heuristicReport.totalCount, active.heuristicReport.failedCount),
                                 color = Color(0xFF777777), fontFamily = FontFamily.Monospace, fontSize = 9.sp
                             )
+                            // 3.2.0 (#44) — Varias reglas de un mismo grupo han fallado: la puntuación
+                            // resta solo la mayor, y aquí se dice para que la lista y el número cuadren.
+                            if (com.alexisgordr.icdetector.core.ScoreModel.hasSharedEvidence(active.heuristicReport)) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(stringResource(R.string.score_group_note), color = Color(0xFFFFA000), fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+                            }
                             Spacer(Modifier.height(8.dp))
                             TransitionCoherenceCard(active.transitionCoherence)
                             Spacer(Modifier.height(8.dp))

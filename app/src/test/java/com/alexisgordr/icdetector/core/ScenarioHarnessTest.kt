@@ -19,6 +19,11 @@ class ScenarioHarnessTest {
     private val harness = ScenarioHarness()
     private val dead = listOf(lteNeighbour(-112), lteNeighbour(-115, pci = 301))
     private val live = listOf(lteNeighbour(-92), lteNeighbour(-97, pci = 301))
+    /**
+     * 3.2.0 (#44) — A suspicious reading needs two kinds of evidence: a dominant cell (H2 and H7, one
+     * fact, 25 points) that also announces another country without roaming (H3, 30 points). Score 45.
+     */
+    private val suspicious = Step(lte(dbm = -60).copy(mcc = "208"), dead, service = ScenarioHarness.homeService("20801"))
 
     @Test fun `lte builds an LTE cell whose eNodeB can be read`() {
         val c = lte(cid = "79362070")
@@ -54,7 +59,9 @@ class ScenarioHarnessTest {
         val dominant = harness.run(listOf(Step(lte(dbm = -60), dead))).steps.single()
         assertEquals(setOf("H2", "H7"), dominant.failedRules)
         assertEquals(setOf("H2", "H7"), ScenarioHarness.failedRuleIds(dominant.analyzed))
-        assertEquals(55, dominant.analyzed.securityScore)
+        assertEquals("one fact: only the larger penalty counts (#44)", 75, dominant.analyzed.securityScore)
+        assertEquals(setOf("H2", "H3", "H7"), harness.run(listOf(suspicious)).steps.single().failedRules)
+        assertEquals(45, harness.run(listOf(suspicious)).steps.single().analyzed.securityScore)
     }
 
     @Test fun `an empty run of clean readings has no alarms and score 100`() {
@@ -68,13 +75,17 @@ class ScenarioHarnessTest {
     }
 
     @Test fun `a suspicious cell is confirmed on the third consecutive reading, not before`() {
-        val r = harness.run((1..5).map { Step(lte(dbm = -60), dead) })
+        val r = harness.run((1..5).map { suspicious })
         assertEquals(listOf(false, false, true, true, true), r.steps.map { it.published.isSuspicious })
         assertEquals(3, r.alarms)
         assertEquals(3, r.reasons.size)
         // The analyzer already flags every reading; only the publication waits for three.
         assertTrue(r.steps.all { it.analyzed.isSuspicious })
-        assertEquals(2, r.maxFailedAtOnce)
+        assertEquals(3, r.maxFailedAtOnce)
+        // The dominant cell alone is never suspicious, however long it lasts.
+        val dominant = harness.run((1..5).map { Step(lte(dbm = -60), dead) })
+        assertEquals(0, dominant.alarms)
+        assertTrue(dominant.steps.none { it.analyzed.isSuspicious })
     }
 
     @Test fun `the band context is derived from the previous reading`() {
@@ -123,7 +134,6 @@ class ScenarioHarnessTest {
         assertEquals(Band.NOT_EVALUATED, harness.run(listOf(high, low.copy(afterCoverageGap = true), low)).steps[2].bandDowngrade)
 
         // Two suspicious readings, a gap, two more: never three in a row.
-        val suspicious = Step(lte(dbm = -60), dead)
         val broken = harness.run(listOf(suspicious, suspicious, suspicious.copy(afterCoverageGap = true), suspicious))
         assertEquals(0, broken.alarms)
         assertEquals(1, harness.run(listOf(suspicious, suspicious, suspicious)).alarms)
@@ -151,7 +161,7 @@ class ScenarioHarnessTest {
      * all five readings; the alarm has always come from H2 + H7. Here H14 does fail, but only in the
      * first settled reading after the handover.
      */
-    @Test fun `forced downgrade with LTE cells - H14 fails once, the alarm comes from H2 and H7`() {
+    @Test fun `forced downgrade with LTE cells - H14 fails once, and RF dominance alone does not alarm`() {
         val r = harness.run(
             listOf(Step(lte(cid = "79362070", dbm = -85, arfcn = 1301), live)) +
                 (1..5).map { Step(lte(cid = "79496980", dbm = -60, arfcn = 6400, pci = 41), dead) }
@@ -160,9 +170,10 @@ class ScenarioHarnessTest {
         assertEquals(listOf(2), r.steps.filter { it.bandDowngrade == Band.FAILED }.map { it.index })
         assertEquals("H2 and H7 do not wait: they do not read the PCI or the channel", setOf("H2", "H7"), r.steps[1].failedRules)
         assertEquals(setOf("H14", "H2", "H7"), r.steps[2].failedRules)
-        assertEquals(30, r.steps[2].analyzed.securityScore)
+        // 3.2.0 (#44) — The three rules are the RF-dominance group: 25 points, not 70.
+        assertEquals(75, r.steps[2].analyzed.securityScore)
         assertEquals(setOf("H2", "H7"), r.steps[3].failedRules)
-        assertEquals(55, r.steps[3].analyzed.securityScore)
-        assertTrue(r.alarms > 0)
+        assertEquals(75, r.steps[3].analyzed.securityScore)
+        assertEquals(0, r.alarms)
     }
 }

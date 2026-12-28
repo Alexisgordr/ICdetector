@@ -195,7 +195,13 @@ object ThreatAnalyzer {
         neighbourReporting: NeighbourReportingSanity.Verdict = NeighbourReportingSanity.Verdict.REAL
     ): CellData {
         val reasons = mutableListOf<String>()
-        var score = 100
+        // 3.2.0 (#44) — La puntuación ya no resta regla a regla: cada regla anota su penalización y
+        // ScoreModel cuenta solo la mayor de cada grupo (las reglas de un grupo describen un mismo
+        // hecho). Ninguna regla resta más que su máximo declarado en el catálogo (H11: 30).
+        val penalties = HashMap<HeuristicCatalog, Int>()
+        fun penalize(rule: HeuristicCatalog, points: Int) {
+            penalties[rule] = maxOf(penalties[rule] ?: 0, points.coerceIn(0, rule.maxPenalty))
+        }
 
         var hIsolated = true
         var hPowerJump = true
@@ -256,7 +262,7 @@ object ThreatAnalyzer {
             if (isolatedCellConfirmed) {
                 hIsolated = false
                 reasons.add("Celda aislada")
-                score -= 15
+                penalize(HeuristicCatalog.ISOLATED_CELL, 15)
             } else {
                 eIsolated = false
             }
@@ -276,7 +282,7 @@ object ThreatAnalyzer {
         if (ePowerJump && nextStrongest != null && active.dbm >= -75 && (active.dbm - nextStrongest > 35)) {
             hPowerJump = false
             reasons.add("Salto potencia (>35dB)")
-            score -= 20
+            penalize(HeuristicCatalog.POWER_JUMP, 20)
         }
 
         // 3. Consistencia MCC — 3.0 (corte de campaña): servidora frente a SIM, no frente a las vecinas
@@ -286,7 +292,7 @@ object ThreatAnalyzer {
         if (mccResult.status == HeuristicStatus.FAILED) {
             hMcc = false
             reasons.add(mccResult.failReason ?: MccConsistencyRule.REASON_PREFIX)
-            score -= 30
+            penalize(HeuristicCatalog.MCC_CONSISTENCY, 30)
         }
 
         // 4. Multiple MNCs in area
@@ -302,7 +308,7 @@ object ThreatAnalyzer {
         if (eMncCount && uniqueMncs.size > 4) {
             hMncCount = false
             reasons.add("Multitud de MNCs")
-            score -= 15
+            penalize(HeuristicCatalog.MNC_COUNT, 15)
         }
 
         // 5. TAC Deviation Audit
@@ -324,7 +330,7 @@ object ThreatAnalyzer {
             if (neighborTacs.isNotEmpty() && !neighborTacs.contains(active.tac)) {
                 hTac = false
                 reasons.add("Desviación TAC")
-                score -= 20
+                penalize(HeuristicCatalog.TAC_DEVIATION, 20)
             }
         }
 
@@ -374,7 +380,7 @@ object ThreatAnalyzer {
         if (taMeters != null && taMeters <= 100 && active.dbm >= -60) {
             hTa = false
             reasons.add("Proximidad anómala (TA)")
-            score -= 15
+            penalize(HeuristicCatalog.TA_DISTANCE, 15)
         }
 
         // 7. Ghost Cells Check
@@ -387,7 +393,7 @@ object ThreatAnalyzer {
             && samePowerScale.all { it.dbm <= -110 }) {
             hGhost = false
             reasons.add("Vecinos fantasma")
-            score -= 25
+            penalize(HeuristicCatalog.GHOST_NEIGHBORS, 25)
         }
 
         // 8. ARFCN Sanity Check
@@ -443,7 +449,7 @@ object ThreatAnalyzer {
             PingPongRule.Outcome.FAILED -> {
                 hPingPong = false
                 reasons.add("Efecto Ping-Pong (Cambios rápidos en parado)")
-                score -= 25
+                penalize(HeuristicCatalog.PING_PONG, 25)
             }
         }
 
@@ -469,7 +475,7 @@ object ThreatAnalyzer {
         if (!hMobileOk) {
             hMobileCellId = false
             reasons.add(hMobileReason ?: "Consistencia geográfica fallida")
-            score -= hMobilePenalty
+            penalize(HeuristicCatalog.MOBILE_CELL_ID, hMobilePenalty)
         }
 
         // 12. Correlación latencia + RF — retirada en 3.1.0. Necesitaba que la app saliera a
@@ -508,11 +514,11 @@ object ThreatAnalyzer {
             if (!isWifiActive && significant && active.dbm >= -95) {
                 hSignalBaseline = false
                 reasons.add(com.alexisgordr.icdetector.models.StoredReasons.h13PowerReason(excessDb.toInt()))
-                score -= when {
+                penalize(HeuristicCatalog.SIGNAL_BASELINE, when {
                     excessDb >= 30 -> 25
                     excessDb >= 24 -> 18
                     else -> 12
-                }
+                })
             }
         }
 
@@ -534,7 +540,7 @@ object ThreatAnalyzer {
                     if (rsrqAnom && sinrAnom) {
                         hSignalBaseline = false
                         reasons.add(com.alexisgordr.icdetector.models.StoredReasons.H13_RF_REASON)
-                        score -= 15
+                        penalize(HeuristicCatalog.SIGNAL_BASELINE, 15)
                     }
                 }
             }
@@ -572,7 +578,7 @@ object ThreatAnalyzer {
         if (bandDowngrade.outcome.failed) {
             hBandDowngrade = false
             reasons.add(bandDowngrade.failReason ?: BandDowngradeRule.REASON_PREFIX)
-            score -= BandDowngradeRule.PENALTY
+            penalize(HeuristicCatalog.BAND_DOWNGRADE, BandDowngradeRule.PENALTY)
         }
 
         // 15. Estabilidad de identidad RF (lifecycle): misma Cell ID con PCI/ARFCN mutados.
@@ -663,7 +669,7 @@ object ThreatAnalyzer {
                         else -> {
                             hRfStability = false
                             reasons.add(com.alexisgordr.icdetector.models.StoredReasons.H15_REASON)
-                            score -= 30
+                            penalize(HeuristicCatalog.RF_STABILITY, 30)
                         }
                     }
                 }
@@ -676,7 +682,7 @@ object ThreatAnalyzer {
         if (transitionCoherence.status == HeuristicStatus.FAILED) {
             hTransitionCoherence = false
             reasons.add("Transición celular incoherente")
-            score -= 15
+            penalize(HeuristicCatalog.TRANSITION_COHERENCE, 15)
         }
 
         // Probabilidad Bayesiana de amenaza
@@ -710,7 +716,7 @@ object ThreatAnalyzer {
         // (VerificationNeutralityTest). Una base colaborativa mide la base, no la antena. Desde
         // 3.1.0 no hay verificación externa y el estado es siempre PENDING.
 
-        val finalScore = score.coerceIn(0, 100)
+        val finalScore = ScoreModel.score(penalties)
         val isSuspicious = ScoreThreshold.isBelow(finalScore)
 
         fun status(evaluated: Boolean, passed: Boolean): HeuristicStatus = when {
