@@ -3,6 +3,7 @@ package com.alexisgordr.icdetector.ui
 import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
@@ -60,8 +61,12 @@ class UserFacingNoticesTest {
     }
 
     @Test fun airplaneNoSignalAndCellsShowNoCard() {
+        // One composition for the three cases: a test rule accepts a single setContent.
+        val shown = mutableStateOf<NoCellsCause.Cause?>(NoCellsCause.Cause.AIRPLANE)
+        compose.setContent { NoCellsNotice(shown.value) }
         listOf(NoCellsCause.Cause.AIRPLANE, NoCellsCause.Cause.NO_SIGNAL, null).forEach { cause ->
-            compose.setContent { NoCellsNotice(cause) }
+            shown.value = cause
+            compose.waitForIdle()
             compose.onNodeWithText(context.getString(R.string.no_cells_location_off)).assertDoesNotExist()
             compose.onNodeWithText(context.getString(R.string.no_cells_no_precise_location)).assertDoesNotExist()
         }
