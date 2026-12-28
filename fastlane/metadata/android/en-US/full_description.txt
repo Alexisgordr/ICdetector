@@ -1,6 +1,6 @@
 ICdetection is an open-source tool for auditing the cellular environment from Android, without root.
 
-It shows what Android's public telephony APIs report (cell identity, MCC, MNC, TAC, PCI, ARFCN, signal and Timing Advance when available) and combines conservative heuristics to flag anomalous behaviour. Alerts need temporal confirmation to reduce false positives.
+It shows what Android's public telephony APIs report (cell identity, MCC, MNC, TAC, PCI, ARFCN, signal and Timing Advance when available) and combines conservative heuristics to flag anomalous behaviour. An alert needs two different kinds of evidence that persist over consecutive readings, to reduce false positives.
 
 It does not guarantee IMSI-catcher detection: Android apps cannot inspect RRC or NAS traffic or the modem. An alert is an anomaly worth reviewing, not proof of surveillance.
 
@@ -8,7 +8,7 @@ Works without Internet: no Internet permission, no ads, analytics or trackers. H
 
 Permissions:
 • Location: Android requires it for cell information; also used for geographic checks.
-• Phone state: reads the network and visible cells.
+• Phone state: reads the network and visible cells, and whether a call is in progress (never a number), only to label the 2G/3G notice.
 • Network state: only to know if data uses Wi-Fi or mobile data.
 • Foreground service, notifications and wake lock: keep monitoring running and visible.
 • Run at startup: only for the optional reminder after a reboot (off by default).
