@@ -43,6 +43,8 @@ data class HeuristicReport(
     val mobileCellIdFixTooOld: Boolean = false,
     /** 3.1.0 (#46) — H11 se abstuvo porque el fix no tenía precisión conocida o pasaba de 100 m. */
     val mobileCellIdFixImprecise: Boolean = false,
+    /** 3.2.0 (#54) — H11 se abstuvo: la posición se apoya en un solo fix, sin otro que la respalde. */
+    val mobileCellIdFixUncorroborated: Boolean = false,
     /** 3.1.0 (#47) — H6 se abstuvo: TA de GSM, cuyo paso de 554 m no permite afirmar menos de 100 m. */
     val taDistanceGsmCoarse: Boolean = false,
     /** 3.1.0 (#43) — H6 se abstuvo: el módem devuelve 0 sin rellenar el TA (STUB_ZERO). */
@@ -137,6 +139,7 @@ data class HeuristicReport(
         csgCell && id in CSG_RULES -> CSG_ABSTENTION_CODE
         id == "H11" && mobileCellIdFixTooOld -> H11_FIX_ABSTENTION_CODE
         id == "H11" && mobileCellIdFixImprecise -> H11_FIX_IMPRECISE_CODE
+        id == "H11" && mobileCellIdFixUncorroborated -> H11_FIX_UNCORROBORATED_CODE
         id == "H6" && taDistanceGsmCoarse -> H6_GSM_TA_CODE
         id == "H6" && taDistanceStub -> H6_TA_STUB_CODE
         id == "H6" && taDistanceUnverified -> H6_TA_UNVERIFIED_CODE
@@ -155,6 +158,7 @@ data class HeuristicReport(
         csgCell && id in CSG_RULES -> CSG_ABSTENTION_TEXT
         id == "H11" && mobileCellIdFixTooOld -> H11_FIX_ABSTENTION_TEXT
         id == "H11" && mobileCellIdFixImprecise -> H11_FIX_IMPRECISE_TEXT
+        id == "H11" && mobileCellIdFixUncorroborated -> H11_FIX_UNCORROBORATED_TEXT
         id == "H6" && taDistanceGsmCoarse -> H6_GSM_TA_TEXT
         id == "H6" && taDistanceStub -> H6_TA_STUB_TEXT
         id == "H6" && taDistanceUnverified -> H6_TA_UNVERIFIED_TEXT
@@ -190,6 +194,10 @@ data class HeuristicReport(
         /** 3.1.0 (#46) — H11 con un fix sin precisión conocida o de más de 100 m (ver core/MobileCellIdFixAge). */
         const val H11_FIX_IMPRECISE_CODE = "fix_impreciso"
         const val H11_FIX_IMPRECISE_TEXT = "fix GPS sin precisión conocida o de más de 100 m"
+
+        /** 3.2.0 (#54) — H11 con un único fix, sin otro anterior que lo respalde (ver core/MobileCellIdFixAge). */
+        const val H11_FIX_UNCORROBORATED_CODE = "fix_sin_confirmar"
+        const val H11_FIX_UNCORROBORATED_TEXT = "posición apoyada en un solo fix GPS, sin otro que la respalde"
 
         /** 3.1.0 (#47) — H6 con TA de GSM: el índice 0 es «a menos de 554 m», no 0 m. */
         const val H6_GSM_TA_CODE = "ta_gsm"

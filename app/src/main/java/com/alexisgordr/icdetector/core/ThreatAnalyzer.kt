@@ -162,6 +162,12 @@ object ThreatAnalyzer {
          */
         locationAccuracyM: Float? = currentLocation?.takeIf { it.hasAccuracy() }?.accuracy,
         /**
+         * 3.2.0 (#54) — False when the fix of [currentLocation] was accepted with no earlier fix to
+         * compare it with ([MobileCellIdFixAge.corroborated]): H11 abstains (`H11(fix_sin_confirmar)`).
+         * The service passes what the location controller knows; the default (true) is for tests.
+         */
+        locationFixCorroborated: Boolean = true,
+        /**
          * 3.0 — Velocidad que decide H10: la del fix si es reciente ([PingPongRule.liveSpeed]).
          * Es un parámetro para que los escenarios de la JVM puedan recorrer H10 (Location es de
          * Android); el servicio no lo pasa y usa siempre este valor por defecto.
@@ -443,7 +449,9 @@ object ThreatAnalyzer {
         val h11FixTooOld = currentLocation != null && !MobileCellIdFixAge.usable(locationFixAgeMs)
         // 3.1.0 (#46) — Y solo con una precisión conocida de 100 m o menos (`H11(fix_impreciso)`).
         val h11FixImprecise = currentLocation != null && !h11FixTooOld && !MobileCellIdFixAge.accurate(locationAccuracyM)
-        val h11Location = currentLocation.takeUnless { h11FixTooOld || h11FixImprecise }
+        // 3.2.0 (#54) — Y solo con un fix que otro respalda (`H11(fix_sin_confirmar)`).
+        val h11FixUncorroborated = currentLocation != null && !h11FixTooOld && !h11FixImprecise && !locationFixCorroborated
+        val h11Location = currentLocation.takeUnless { h11FixTooOld || h11FixImprecise || h11FixUncorroborated }
         eMobileCellId = h11Location != null && active.cellId != "N/A" &&
             preloadedHistory.any { it.lat != null && it.lon != null }
         val (hMobileOk, hMobilePenalty, hMobileReason) = analyzeMobileCellId(
@@ -704,6 +712,7 @@ object ThreatAnalyzer {
             csgCell = csgCell,
             mobileCellIdFixTooOld = h11FixTooOld,
             mobileCellIdFixImprecise = h11FixImprecise,
+            mobileCellIdFixUncorroborated = h11FixUncorroborated,
             taDistanceGsmCoarse = taGsmCoarse,
             taDistanceStub = taStub,
             taDistanceUnverified = taUnverified,

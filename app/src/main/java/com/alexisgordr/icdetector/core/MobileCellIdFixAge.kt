@@ -29,6 +29,16 @@ internal object MobileCellIdFixAge {
      */
     const val MAX_ACCURACY_M = 100f
 
+    /**
+     * 3.2.0 (#54) — H11 only uses a position that another fix vouches for. Every accepted fix is
+     * either close to the previous accepted one or confirmed by a second distinct fix
+     * ([GpsFixContinuity]); the one exception is a fix accepted with NO reference at all (the first
+     * after installing, or after clearing the history). That one stands alone: if it is wrong,
+     * nothing has contradicted it yet. H11 abstains on it (`H11(fix_sin_confirmar)`) until the next
+     * fix arrives, a matter of seconds.
+     */
+    fun corroborated(acceptedWithoutReference: Boolean): Boolean = !acceptedWithoutReference
+
     /** ¿Es lo bastante preciso? Null (sin precisión), no finito o negativo: no. */
     fun accurate(accuracyM: Float?): Boolean =
         accuracyM != null && accuracyM.isFinite() && accuracyM >= 0f && accuracyM <= MAX_ACCURACY_M

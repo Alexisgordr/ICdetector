@@ -87,6 +87,7 @@ object DiagnosticEngine {
                     // 3.0 (corte de campaña) — Fix demasiado viejo para H11 (ver MobileCellIdFixAge).
                     r.mobileCellIdFixTooOld -> H11_FIX_TOO_OLD_EXPLANATION
                     r.mobileCellIdFixImprecise -> H11_FIX_IMPRECISE_EXPLANATION
+                    r.mobileCellIdFixUncorroborated -> H11_FIX_UNCORROBORATED_EXPLANATION
                     !i.locationAvailable -> "N/A: falta una posición GPS reciente."
                     i.historyWithLocation == 0 -> "N/A: aún no hay observaciones previas geolocalizadas de esta celda."
                     else -> "N/A: identidad celular insuficiente para comparar."
@@ -132,6 +133,8 @@ object DiagnosticEngine {
     /** 3.1.8 — H15 con agregación en la misma frecuencia y con el emparejamiento erróneo del módem. */
     const val H15_AGGREGATION_EXPLANATION = "N/A: el otro PCI es una portadora secundaria de esta misma lectura en la misma frecuencia (agregación de portadoras); son la misma conexión, no dos identidades."
     const val H15_MODEM_PAIRING_EXPLANATION = "N/A: el módem atribuye el mismo PCI y la misma frecuencia a otro sector de la misma estación base; es un emparejamiento erróneo, no una alternancia."
+    /** 3.2.0 (#54) — H11 con un único fix GPS sin respaldo. */
+    const val H11_FIX_UNCORROBORATED_EXPLANATION = "N/A: la posición se apoya en un solo fix GPS y todavía no hay otro que la respalde; un fix aislado puede estar a kilómetros. Se evalúa con el siguiente fix."
     const val H11_FIX_IMPRECISE_EXPLANATION = "N/A: el fix GPS no tiene precisión conocida o es peor que 100 m; la posición podría estar lejos de donde se vio la celda."
     /** 3.1.0 — H12 retirada: necesitaba sondas de red y la app ya no sale a Internet. */
     const val H12_RETIRED_EXPLANATION = "N/A: regla retirada en 3.1.0 (la correlación de latencia necesitaba conexión a Internet)."

@@ -45,6 +45,15 @@ class TemporalConfidence(
     private var lastStreakKey = ""
     private var lastObservationToken: Long? = null
     private var lastAcceptedAtMs: Long? = null
+    /** 3.2.0 (#54) — Fix that last advanced a position-only streak (see [PositionBoundSuspicion]). */
+    private var lastPositionFixToken: Long? = null
+
+    /**
+     * 3.2.0 (#54) — The last reading was a position-only suspicion on the SAME fix that already
+     * counted: the streak is waiting for a new position. The service asks the GPS for a fresh fix.
+     */
+    @Volatile var waitingForNewPosition: Boolean = false
+        private set
 
     /**
      * 3.0 (#20) — Pérdida de la servidora utilizable (lista vacía, abstención, modo avión). Dos
@@ -65,6 +74,8 @@ class TemporalConfidence(
         lastStreakKey = ""
         lastObservationToken = null
         lastAcceptedAtMs = null
+        lastPositionFixToken = null
+        waitingForNewPosition = false
     }
 
     /**
@@ -89,14 +100,23 @@ class TemporalConfidence(
          * fallida) el servicio pasa [PingPongRule.confirmationKey], el conjunto de identidades, para
          * que alternar entre ellas no reinicie la racha.
          */
-        confirmationKey: String? = null
+        confirmationKey: String? = null,
+        /**
+         * 3.2.0 (#54) — Identity of the GPS fix this reading was analysed with (its monotonic time),
+         * or null without a position. When the suspicion rests only on the position (H11, H16), a
+         * reading on the same fix as the one that last advanced the streak does not advance it:
+         * three readings of ONE fix are one piece of evidence, not three. Null never holds a streak.
+         */
+        positionFixToken: Long? = null
     ): CellData {
         val streakKey = confirmationKey ?: keyOf(cell)
+        waitingForNewPosition = false
 
         // Si cambia la celda activa, resetear todos los streaks
         if (streakKey != lastStreakKey) {
             anomalyStreaks.clear()
             lastStreakKey = streakKey
+            lastPositionFixToken = null
             lastObservationToken = null
             lastAcceptedAtMs = null
         }
@@ -136,20 +156,35 @@ class TemporalConfidence(
             lastObservationToken = observationToken
         }
         // 3.0 (#20) — Demasiado tiempo desde la última observación aceptada: no son consecutivas.
-        if (lastAcceptedAtMs?.let { now - it > maxContinuityGapMs } == true) anomalyStreaks.clear()
+        if (lastAcceptedAtMs?.let { now - it > maxContinuityGapMs } == true) {
+            anomalyStreaks.clear()
+            lastPositionFixToken = null
+        }
         lastAcceptedAtMs = now
+
+        val positionBound = cell.isSuspicious && PositionBoundSuspicion.isPositionBound(cell.heuristicReport)
+        val samePositionAgain = positionBound && positionFixToken != null &&
+            positionFixToken == lastPositionFixToken && (anomalyStreaks[streakKey] ?: 0) > 0
 
         val currentStreak = when {
             // Retención del episodio sin evidencia nueva: neutra. Antes avanzaba la racha, y dos
             // fallos sub-umbral seguidos de dos ciclos limpios confirmaban una alarma.
             cell.isSuspicious && heldWithoutEvidence -> anomalyStreaks[streakKey] ?: 0
+            // 3.2.0 (#54) — Same fix as the reading that already counted: neutral, like a hold.
+            // Before, one bogus fix read in three cycles confirmed an alarm on its own.
+            samePositionAgain -> {
+                waitingForNewPosition = true
+                anomalyStreaks[streakKey] ?: 0
+            }
             cell.isSuspicious -> {
                 val newStreak = (anomalyStreaks[streakKey] ?: 0) + 1
                 anomalyStreaks[streakKey] = newStreak
+                lastPositionFixToken = if (positionBound) positionFixToken else null
                 newStreak
             }
             else -> {
                 anomalyStreaks.remove(streakKey)
+                lastPositionFixToken = null
                 0
             }
         }

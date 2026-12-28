@@ -112,7 +112,8 @@ class PingPongRuleTest {
         assertTrue(key.contains("history = cellChangeHistory"))
         assertTrue("mismo reloj que el historial", key.contains("nowMs = System.currentTimeMillis()"))
         assertTrue(key.contains("heuristicReport.pingPong == HeuristicStatus.FAILED"))
-        assertTrue(service.contains("confirmationKey = confirmationKey\n"))
+        // 3.2.0 (#54) — Tras la clave va el fix de la posición (PositionBoundSuspicionTest).
+        assertTrue(service.contains("confirmationKey = confirmationKey,\n"))
         assertTrue(service.contains("episodeKey = confirmationKey"))
         assertTrue(service.contains("securityAlerts.evaluate(cell, confirmed, context, episodeKey)"))
         val handover = service.substringAfter("if (identityStep.handover) {").substringBefore("cellChangeHistory.add(")

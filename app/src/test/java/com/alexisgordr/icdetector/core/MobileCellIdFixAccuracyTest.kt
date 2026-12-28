@@ -45,7 +45,8 @@ class MobileCellIdFixAccuracyTest {
         val root = listOf(File("src/main/java"), File("app/src/main/java")).first { it.exists() }.resolve("com/alexisgordr/icdetector")
         val analyzer = root.resolve("core/ThreatAnalyzer.kt").readText()
         assertTrue(analyzer.contains("val h11FixImprecise = currentLocation != null && !h11FixTooOld && !MobileCellIdFixAge.accurate(locationAccuracyM)"))
-        assertTrue(analyzer.contains("val h11Location = currentLocation.takeUnless { h11FixTooOld || h11FixImprecise }"))
+        // 3.2.0 (#54) — Se suma el fix sin respaldo (MobileCellIdFixCorroborationTest).
+        assertTrue(analyzer.contains("val h11Location = currentLocation.takeUnless { h11FixTooOld || h11FixImprecise || h11FixUncorroborated }"))
         assertTrue(analyzer.contains("mobileCellIdFixImprecise = h11FixImprecise"))
         assertTrue("la misma precisión que GpsAccuracyM", root.resolve("service/MiniICService.kt").readText()
             .contains("locationAccuracyM = observationContext.fix?.accuracyM,"))

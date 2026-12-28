@@ -1299,7 +1299,11 @@ class MiniICService : Service() {
                             (mobility.event?.let { " event=$it" } ?: "")
                     )
                 }
-                val siteKeys = currentLocation?.takeIf { it.accuracy <= 50f }?.let {
+                // 3.2.0 — Y con un fix de 60 s o menos, como H11 (MobileCellIdFixAge): un fix de hasta
+                // 120 s, a 30 m/s, apuntaba el contexto de la celda a un sitio a 3,6 km.
+                val siteKeys = currentLocation?.takeIf {
+                    it.accuracy <= 50f && com.alexisgordr.icdetector.core.MobileCellIdFixAge.usable(deliveryFixAgeMs)
+                }?.let {
                     com.alexisgordr.icdetector.core.StableSiteKey.candidates(it.latitude, it.longitude)
                 }.orEmpty()
                 // 3.0 — El sitio se evalúa ANTES de registrar el cambio de servidora, para saber si el
@@ -1510,6 +1514,10 @@ class MiniICService : Service() {
                             // 3.0 — La velocidad de H10 solo vale con un fix reciente; sin marca monotónica, vieja.
                             // Edad en la ENTREGA, no tras esperar al mutex del análisis.
                             locationFixAgeMs = deliveryFixAgeMs,
+                            // 3.2.0 (#54) — H11 no usa un fix aceptado sin otro con el que contrastarlo.
+                            locationFixCorroborated = com.alexisgordr.icdetector.core.MobileCellIdFixAge.corroborated(
+                                locationController.acceptedWithoutReference(currentLocation)
+                            ),
                             // 3.1.0 (#46) — La precisión que se guarda en la fila (GpsAccuracyM).
                             locationAccuracyM = observationContext.fix?.accuracyM,
                             // 3.0 (corte de campaña) — H3 (servidora frente a SIM) usa el ServiceState de ESTA
@@ -1634,8 +1642,13 @@ class MiniICService : Service() {
                             observationToken,
                             isFreshDelivery = isFreshDelivery,
                             heldWithoutEvidence = episode.heldWithoutEvidence,
-                            confirmationKey = confirmationKey
+                            confirmationKey = confirmationKey,
+                            // 3.2.0 (#54) — Una sospecha que solo depende de la posición avanza con
+                            // un fix NUEVO, no con el mismo leído otra vez.
+                            positionFixToken = currentLocation?.elapsedRealtimeNanos?.takeIf { it > 0 }?.let { it / 1_000_000L }
                         )
+                        // Y mientras espera ese fix, se pide (con el freno normal entre peticiones).
+                        if (temporalConfidence.waitingForNewPosition) locationController.requestPreciseFix()
                         updateIntensiveMonitoring(
                             watching = episode.watching || stableSiteDecision.enforced,
                             startedWatching = episode.startedWatching || stableSiteStartedWatching,

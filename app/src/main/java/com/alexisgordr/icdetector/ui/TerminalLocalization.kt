@@ -492,6 +492,12 @@ private val replacements = linkedMapOf(
     "Huella RF incoherente con el historial (RSRQ/SINR muy desviados)" to "RF fingerprint inconsistent with history (RSRQ/SINR far off)",
     "Downgrade de banda forzado" to "Forced band downgrade",
     "Identidad RF inestable: misma Cell ID alternando PCI en la misma portadora (posible clon)" to "Unstable RF identity: same Cell ID alternating PCI on the same carrier (possible clone)",
+    // 3.2.0 (#54) — GPS: saltos en espera y H11 con un solo fix.
+    "Fix GPS en espera: salto de " to "GPS fix on hold: jump of ",
+    " km sin confirmar por un segundo fix." to " km not confirmed by a second fix.",
+    " km sin cambio de celda." to " km with no cell change.",
+    "posición apoyada en un solo fix GPS, sin otro que la respalde" to "position resting on a single GPS fix, with no other to back it",
+    "N/A: la posición se apoya en un solo fix GPS y todavía no hay otro que la respalde; un fix aislado puede estar a kilómetros. Se evalúa con el siguiente fix." to "N/A: the position rests on a single GPS fix and no other backs it yet; an isolated fix can be kilometres off. It is evaluated with the next fix.",
     // 3.2.0 (#62) — Monitoreo detenido por el usuario.
     "Monitoreo detenido por el usuario. No se recoge nada hasta reanudarlo." to "Monitoring stopped by the user. Nothing is collected until it is resumed.",
     // 3.2.0 (#64) — Por qué no hay celdas.

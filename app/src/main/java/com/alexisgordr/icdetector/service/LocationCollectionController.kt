@@ -56,6 +56,11 @@ internal class LocationCollectionController(
     private var lastForcedFixAtMs: Long? = null
     private var savingProbeAttempted = false
     private var lastAcceptedLocation: Location? = null
+    /** 3.2.0 (#54) — Cell changes since [lastAcceptedLocation] was accepted (GpsFixContinuity). */
+    private var handoversSinceAccepted = 0
+    /** 3.2.0 (#54) — Monotonic time of the accepted fix that had no reference, while it stands alone. */
+    private var uncorroboratedFixNanos: Long? = null
+    private var lastLoggedJumpNanos = 0L
     private var lastPersistedLocationTime = 0L
     private var awaitingFreshCoordinates = false
     private var pendingCoordinatesSinceMs = 0L
@@ -164,6 +169,8 @@ internal class LocationCollectionController(
 
     /** Inteligente: ver [GpsPowerPolicy.onHandover] (antenas nuevas, recientes y fix fresco). */
     fun onHandover(newCell: String, previousCell: String?) = onMain {
+        // 3.2.0 (#54) — The "25 km without a cell change" rule needs to know there was a change.
+        synchronized(referenceLock) { handoversSinceAccepted++ }
         // Apply a freshly selected mode before creating its window, so mode cleanup cannot erase it.
         updateOnMain()
         if (!collectionEnabled || !gpsAvailable()) return@onMain
@@ -307,6 +314,14 @@ internal class LocationCollectionController(
 
     fun lastAcceptedLocation(): Location? = synchronized(referenceLock) { lastAcceptedLocation?.let(::Location) }
 
+    /**
+     * 3.2.0 (#54) — True if [location] is the fix that was accepted with nothing to compare it with
+     * and no later fix has backed it yet. H11 does not use it (MobileCellIdFixAge.corroborated).
+     */
+    fun acceptedWithoutReference(location: Location?): Boolean = synchronized(referenceLock) {
+        location != null && uncorroboratedFixNanos != null && location.elapsedRealtimeNanos == uncorroboratedFixNanos
+    }
+
     /** Service.onDestroy is on Main; cleanup still runs after its coroutine scope was cancelled. */
     fun destroy() {
         destroyed = true
@@ -331,8 +346,30 @@ internal class LocationCollectionController(
         if (!candidate.hasAccuracy() || candidate.accuracy >= MAX_ACCURACY_METERS ||
             !GpsFixAge.isRecent(SystemClock.elapsedRealtime(), candidate.elapsedRealtimeNanos / 1_000_000L, maxAgeMs)
         ) return@synchronized false
-        fun Location.asFix() = GpsFixContinuity.Fix(latitude, longitude, time, accuracy)
-        if (!continuity.accept(lastAcceptedLocation?.asFix(), candidate.asFix())) return@synchronized false
+        // 3.2.0 (#54) — Monotonic time of each fix, not the civil clock: one fix stamped in the
+        // future made every later real fix look older than the reference and be rejected.
+        fun Location.asFix() = GpsFixContinuity.Fix(latitude, longitude, elapsedRealtimeNanos / 1_000_000L, accuracy)
+        val reference = lastAcceptedLocation
+        val decision = continuity.evaluate(
+            reference?.asFix(), candidate.asFix(),
+            sameCellSinceReference = reference != null && handoversSinceAccepted == 0
+        )
+        if (!decision.accepted) {
+            // One line per waiting fix, not one per cycle that reads it again. Distance only.
+            if (reference != null && candidate.elapsedRealtimeNanos != lastLoggedJumpNanos) {
+                lastLoggedJumpNanos = candidate.elapsedRealtimeNanos
+                GpsFixContinuity.rejectionLine(
+                    decision, GpsFixContinuity.distanceMeters(reference.asFix(), candidate.asFix())
+                )?.let(log)
+            }
+            return@synchronized false
+        }
+        if (reference == null || candidate.elapsedRealtimeNanos != reference.elapsedRealtimeNanos) {
+            // A new fix (not the same one read again).
+            uncorroboratedFixNanos = candidate.elapsedRealtimeNanos
+                .takeIf { decision == GpsFixContinuity.Decision.ACCEPTED_NO_REFERENCE }
+            handoversSinceAccepted = 0
+        }
         lastAcceptedLocation = Location(candidate)
         if (candidate.time > lastPersistedLocationTime) {
             lastPersistedLocationTime = candidate.time
@@ -355,6 +392,9 @@ internal class LocationCollectionController(
     fun forgetLastAccepted() = synchronized(referenceLock) {
         lastAcceptedLocation = null
         lastPersistedLocationTime = 0L
+        uncorroboratedFixNanos = null
+        handoversSinceAccepted = 0
+        continuity.reset()
         prefs.edit { remove(KEY_LAST_LOCATION) }
     }
 
@@ -378,6 +418,8 @@ internal class LocationCollectionController(
                 r.elapsedMs?.let { elapsedRealtimeNanos = it * 1_000_000L }
             }
             lastPersistedLocationTime = r.civilTimeMs
+            // 3.2.0 (#54) — What happened to the serving cell before this process is not known.
+            handoversSinceAccepted = 1
         } catch (_: Exception) {}
     }
 
