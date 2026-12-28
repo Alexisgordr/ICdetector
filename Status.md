@@ -144,6 +144,21 @@ Galaxy S22, Android 16, 226-10, 5G NSA); details in [docs/3.1.8-progress.md](doc
 | Multi-signal episodes, score, alarms | An episode needs a strong rule other than H15 (H1 and H4 are weak) and an observation with an anomaly confidence of at least 5 % to start or renew | 6fee17b |
 | Display only | Notification *Repeated warning (3/3): network anomaly*, main screen *PERSISTENT ANOMALY (3/3)*, incident state *PERSISTENT* (`CONFIRMED` in the data) | 6fee17b |
 
+## Dataset cuts in 3.2.0
+
+3.2.0 is being built in phases on branch `3.2.0`; each phase that changes a rule adds its rows here
+with its commit. Rows record `AppVersion` (`3.2.0+<commit>`), so each cut can be applied per row.
+3.2.0 ends the data stage that started with 3.1.0: its rows are not comparable with 3.1.x for the
+areas below. Details in [docs/3.2.0-progress.md](docs/3.2.0-progress.md).
+
+| Area | What changed | Commit |
+|---|---|---|
+| Stored coordinates, H11, H13 zone, H16, Stable-Site, motion | A GPS fix that jumps more than 2 km from the last accepted one is not accepted on its own unless that one is 2 min old or less; it waits for a second, distinct, coherent fix. More than 25 km with no cell change needs three fixes over 30 s. Before, any jump was accepted if the last accepted fix was old enough (#54) | 2ce67da |
+| H11, score, anomaly confidence | H11 does not use a fix accepted with no earlier fix to compare with: `N/A`, stored as `H11(fix_sin_confirmar)` (#54) | 2ce67da |
+| Alarms, incidents | A suspicion in which only H11 and/or H16 failed advances its three-reading confirmation only with a new GPS fix; the same fix read again neither advances nor breaks it (#54) | 2ce67da |
+| Local trust (`GEOMETRY`), forensic observations | Follow from H11: no contradiction and no `ICD-OBS` case from a single rejected fix (#54) | 2ce67da |
+| Stable-Site (shadow) | The site context of a reading is taken only from a fix of 60 s or less | 2ce67da |
+
 ## Known limitations and open items
 
 - **H9 (ciphering)** is reserved and always `N/A`: Android does not expose the modem's ciphering
