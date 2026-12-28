@@ -29,8 +29,8 @@ reinstall is needed.
   long). H13, H14, H15 and the local-confidence comparison now wait for a second reading that
   repeats the PCI and channel, unless the pair is already known for the cell
   (`handover_sin_asentar`, `rf_sin_asentar`); after three readings or 30 s without two equal
-  readings the rules run again. Such rows are stored but not used as radio history (`rf_settled`,
-  schema 27). H13's power history is per channel.
+  readings the rules run again, also on modems that repeat the same timestamp. Such rows are stored
+  but not used as radio history (`rf_settled`, schema 27). H13's power history is per channel.
 - **Rows already stored.** On upgrading, earlier rows with the mixed-reading pattern are marked as
   not settled and the coordinates of bogus fixes are removed (166 rows and 7 positions in the
   author's history). Nothing is deleted.
@@ -94,9 +94,30 @@ reinstall is needed.
 
 - After a pause of more than 30 days with a long history, the age-based prune was skipped for ever
   and the database grew without bound. It now deletes the oldest 5 % per run until it catches up.
+- **H13 went blind away from the place with most rows.** Its power history and its RSRQ/SINR
+  fingerprint took the newest 200 rows of the cell and only then kept those near the phone, so a
+  cell with 200 recent rows at home returned too few samples anywhere else. The zone, and the
+  channel, are now part of the query.
 - `site_cell_events` is kept one day instead of 14; a row stamped in the future no longer blocks
   the coordinate back-fill of its cell; a wall clock set back no longer stops the periodic rows;
   opening the database no longer starts a write transaction when there is nothing to sweep (#47).
+- An export still works on a storage provider that refuses to truncate the destination: the app
+  then writes as it did before 3.2.0.
+
+### Privacy
+
+- The phone permission the app already had is now also used to know **whether a voice call is in
+  progress**, only to label the 2G/3G notice. No number, call log or caller information is read,
+  and nothing about calls is stored.
+- The map button of a stored position asks before opening anything and offers an installed app
+  before a website. *Delete history* also forgets the last GPS fix kept for the next start.
+
+### Upgrading
+
+- Install over any 3.1.x. The database moves to schema 27 on the first start and cannot be opened
+  by an earlier version afterwards: going back to 3.1.8 means reinstalling. Make a backup first
+  (*Settings → Backup*) if you may want to.
+- Coming from 3.0.0 or earlier still needs the full reinstall described for 3.1.0.
 
 ### Not in this release
 
