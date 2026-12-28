@@ -86,12 +86,17 @@ is not supported.
 
 **3.1.0 needs a full reinstall as well.** It is a design update together with a security update
 that fixes bugs, and several of the fixes change how rules are evaluated, so data from 3.0 and 3.1.0
-cannot be mixed. Export what you want to keep, uninstall the app, install 3.1.8 and choose **Start
+cannot be mixed. Export what you want to keep, uninstall the app, install the current version and choose **Start
 from scratch** on the first start (restoring a 3.0 backup would bring the old data back). Set the
 location mode again afterwards.
 
-> The field-collection campaign restarts on 3.1.0 from a full reinstall; see
-> [IMPORTANT.md](IMPORTANT.md).
+**3.2.0 installs over any 3.1.x.** Nothing to export or reinstall: the history is kept and moved to
+database schema 27 on the first start. That step cannot be undone: an earlier version cannot open
+the database afterwards, so going back to 3.1.8 means reinstalling. Make a backup first
+(*Settings → Backup*) if you may want to.
+
+> The field-collection campaign restarted on 3.1.0 from a full reinstall, and a new stage of its
+> data starts on 3.2.0 without one; see [IMPORTANT.md](IMPORTANT.md).
 
 **First start.** A new install first asks *"Do you want to restore a backup?"* with two
 options, **Restore a backup** and **Start from scratch**. Nothing is recorded until you choose: the
@@ -117,6 +122,14 @@ against where each cell was seen before.
 
 If a permission is unavailable, ICdetection continues with the remaining information, and the
 affected rules report `N/A`.
+
+The **phone** permission lets the app read the network and the visible cells. From 3.2.0 it is also
+used to know whether a voice call is in progress, only to label the 2G/3G alert (see *2G/3G network
+alerts* below). The app never reads a phone number, the call log or who is calling, and stores
+nothing about calls.
+
+The phone's own **Location** switch must be on as well: with it off, Android delivers no cells to
+any app. The app then says *Location is off* and records nothing until it is back on.
 
 From 3.1.0 the app also declares **RECEIVE_BOOT_COMPLETED**, a normal permission with no dialog. It
 is only used by **Settings → Resume monitoring after a reboot**, which is off by default. With it on,
@@ -1647,10 +1660,24 @@ shadow mode and comparing it with the same places on mobile data — so no rule 
 
 ## 16. Troubleshooting
 
-**Most rules show `N/A`.** Check permissions, GPS, API configuration, connectivity and the capability
-explanations, and allow time for baselines to mature. Some measurements stay unavailable on a given
+**Most rules show `N/A`.** Check the permissions, that the phone's location is on, the GPS and the
+explanation next to each rule, and allow time for baselines to mature. Some measurements stay unavailable on a given
 modem; H4 and H5 in particular remain `N/A` on modems that do not report neighbour identities, and
 H3 without a SIM or while the service state is unknown.
+
+**The app says *Location is off* or *no precise location*.** Android delivers cells only with the
+phone's location turned on and the precise location permission granted. Nothing is recorded
+meanwhile; the notice has a button to the right settings, and the terminal notes how long the gap
+lasted.
+
+**Monitoring does not start when I open the app.** You stopped it with **Stop**: it stays stopped
+until you press **Resume**. After an app update, tap the notification that offers to resume.
+
+**H13, H14 and H15 show `N/A` for a moment after a cell change.** The first reading of a new cell is
+not judged until a second one confirms its PCI and channel (section 3). It lasts one reading.
+
+**An exported file is empty or missing.** From 3.2.0 an export that fails removes the empty file it
+would have left and says so; try again and keep the app open until it finishes.
 
 **Every neighbour shows the same number** (for example `268435455`). Your modem fills neighbours with
 placeholder values, as some MediaTek modems do. ICdetection reads them as unavailable, but such
