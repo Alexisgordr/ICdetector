@@ -4,16 +4,18 @@
 >
 > | | |
 > |---|---|
-> | **Campaign build** | **3.2.0** (version code 49) from GitHub Releases or F-Droid. It installs over any 3.1.x, and rows from 3.2.0 on (`AppVersion`) are a **new stage** of the data: 3.2.0 changes the score, H3, H11, H13, H14, H15 and the stored positions ([below](#dataset-cuts-during-the-campaign)). Earlier: 3.1.0 (40) up to 3.1.8 (48) |
-> | **Day 1** | A full reinstall of 3.1.x, with a fresh database. No reinstall for 3.2.0 |
-> | **Database schema** | 27 (26 up to 3.1.8) |
-> | **Duration** | Approximately three months |
-> | **Previous stages** | 3.0.0, schema 25 (closed by 3.1.0; see [below](#previous-stage-300)); v2.10.x, dataset baseline v2.10.5, schema 19 (closed; see [below](#previous-stage-the-v210x-campaign)) |
+> | **Current stage** | **3.2.0** (version code 49, database schema 27), from GitHub Releases or F-Droid |
+> | **Starting it** | Install 3.2.0 over any 3.1.x. No reinstall: the history is kept and migrated in place, and each row records the version that observed it (`AppVersion`) |
+> | **What separates the stages** | 3.2.0 changes the score, H3, H11, H13, H14, H15, the motion of H17 and the stored positions ([below](#dataset-cuts-during-the-campaign)). Rows up to 3.1.8 and rows from 3.2.0 on are two stages |
+> | **Duration** | Approximately three months per stage |
+> | **Previous stages** | 3.1.x (3.1.0 to 3.1.8, schema 26; Day 1 was a full reinstall of 3.1.0); 3.0.0, schema 25 ([below](#previous-stage-300)); v2.10.x, baseline v2.10.5, schema 19 ([below](#previous-stage-the-v210x-campaign)) |
 >
-> **The campaign restarts on 3.1.0.** 3.1.0 is a design update together with a security update that
-> fixes bugs found after 3.0.0. Several of those fixes change how rules are evaluated, so data from
-> 3.0.0 is not comparable with data from 3.1.0. I am sorry to restart the dataset once more: 3.1.0
-> needs a full reinstall of the app.
+> **A new stage starts on 3.2.0.** The first weeks on 3.1.x did what a field campaign is for: they
+> showed where the detector was wrong. Two implementation defects produced false alarms (one bogus
+> GPS fix, #54; the mixed reading some modems deliver after a cell change, #51), and the score
+> counted two rules for one physical fact (#44). Fixing them changes how most rules and the score are
+> evaluated, so the data is cut once, cleanly, instead of rule by rule. The freeze described below
+> applies again from 3.2.0.
 
 ICdetection is in a **three-month field-collection and stabilization period**. The priority is no
 longer adding features, heuristics, screens or new detection ideas. It is to **leave the methodology
@@ -32,6 +34,9 @@ being collected. During the campaign the following will **not** be added:
 - new anomaly weights or detection thresholds
 - major scoring changes or experimental detection features
 - large architectural features that alter the dataset semantics
+
+3.2.0 is the one deliberate exception, and it is a new stage for that reason: it changes the score
+and several rules at once, to remove defects the first weeks of data exposed.
 
 The campaign is meant to answer questions with evidence rather than with more code:
 
@@ -79,10 +84,12 @@ were involved, or episode alarms ([Status.md](Status.md#dataset-cuts-in-318)).
 
 **3.2.0: a new stage, without a reinstall.** 3.2.0 fixes the two causes of false alarms found in
 the first weeks of the campaign (one bogus GPS fix, #54; the mixed reading after a cell change,
-#51) and changes how the score is built (#44). Too many rules change for a cut per rule to leave
+#51) and changes how the score is built (#44): rules that describe the same fact count once, and an
+alarm needs two different kinds of evidence. Too many rules change for a cut per rule to leave
 comparable data: treat rows up to 3.1.8 and rows from 3.2.0 on as two stages. The history is kept
 and migrated in place; rows written before 3.2.0 that show either artefact are marked, not deleted
-([Status.md](Status.md#dataset-cuts-in-320)).
+([Status.md](Status.md#dataset-cuts-in-320)). The local learning (baselines, Local Cell Trust,
+Stable-Site) carries over, so nothing has to mature again.
 
 Every later fix that changes how a rule is evaluated will be listed in [CHANGELOG.md](CHANGELOG.md)
 and [Status.md](Status.md) as a cut for that rule. Each row records the app version and build commit
@@ -90,9 +97,12 @@ that observed it (`AppVersion`), so cuts can be applied per row.
 
 ---
 
-## Required reinstall
+## Required reinstall (only from 3.0.0 or earlier)
 
-3.1.0 needs a **full reinstall**. Updating over 3.0.0 is not the supported path for the campaign: it
+**Coming from any 3.1.x, there is nothing to do but update.** The reinstall below applies only to
+installs that are still on 3.0.0 or v2.10.x.
+
+3.1.0 needed a **full reinstall**. Updating over 3.0.0 is not the supported path for the campaign: it
 would mix data recorded with both methods in one database.
 
 > **How to reinstall:**
@@ -108,7 +118,8 @@ Reinstalling also clears the settings and the internal state left by 3.0.0 (for 
 Timing Advance evidence and the removed OpenCellID and proxy settings), so every phone starts the
 campaign from the same point. Set the location mode again after installing.
 
-> **Day 1 = 3.1.0, schema 26, a full reinstall and a fresh database.**
+> **Day 1 of the 3.1.x stage = 3.1.0, schema 26, a full reinstall and a fresh database.**
+> **The 3.2.0 stage starts with the first row written by 3.2.0 (schema 27).**
 
 **No Internet.** From 3.1.0 the app works without Internet and does not declare Android's Internet
 permission. Orbot (the Tor/SOCKS proxy), latency detection (H12) and the OpenCellID lookup are gone:
@@ -216,8 +227,10 @@ Android documentation does not describe: carrier aggregation, modem handovers, m
 identities, Timing Advance limits and vendor-specific reporting. I preferred to document and correct
 those problems rather than carry them into the data. For the same reason the whole app was audited
 before the campaign moved to 3.0: better to fix what the audit found before Day 1 than to carry it
-through three months of data. The design and security fixes of 3.1.0 restart it once more, and I am
-sorry for the extra reinstall. Thank you for your patience with the update rate.
+through three months of data. The design and security fixes of 3.1.0 restarted it once more, with an
+extra reinstall I am sorry for. 3.2.0 starts a new stage for a better reason: the campaign itself
+showed what had to be fixed, and this time nobody has to reinstall. Thank you for your patience with
+the update rate.
 
 ICdetection is an Android userland cellular anomaly auditor, not definitive proof of an IMSI catcher
 or surveillance system. The goal of this stage is not to claim perfection, but to find out how well
