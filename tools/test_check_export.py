@@ -188,12 +188,16 @@ class EvaluationCoverageTest(unittest.TestCase):
                 ("H13_POWER_PREFIX", (root / "models/StoredReasons.kt").read_text(encoding="utf-8")),
                 ("H13_RF_PREFIX", (root / "models/StoredReasons.kt").read_text(encoding="utf-8")),
                 ("H15_PREFIX", (root / "models/StoredReasons.kt").read_text(encoding="utf-8")),
+                # 3.2.0 (#56) — H14 moved to its own rule; its reason starts with this constant.
+                ("REASON_PREFIX", (root / "core/BandDowngradeRule.kt").read_text(encoding="utf-8")),
             ]
         ]
         detail = re.findall(r'"(Inconsistencia RF[^"]*|Celda detectada a distancia anómala)', analyzer)
         texts = literals + constants + detail
         # 3.1.0 — 11: el motivo de H12 («RF anómalo + latencia») se retiró con la regla.
-        self.assertGreaterEqual(len(literals), 11)
+        # 3.2.0 (#56) — 9: los dos motivos de H14 (LTE y 5G SA) salen de BandDowngradeRule.REASON_PREFIX.
+        self.assertGreaterEqual(len(literals), 9)
+        self.assertNotIn("Downgrade de banda forzado", analyzer)
         for text in texts:
             self.assertEqual(1, len(failed_rules(text)), text)
         # Cada regla con motivo tiene al menos uno de esos textos (H9 no escribe ninguno).

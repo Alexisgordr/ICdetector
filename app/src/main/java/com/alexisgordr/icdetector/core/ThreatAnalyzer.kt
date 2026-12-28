@@ -27,24 +27,6 @@ object ThreatAnalyzer {
 
 
     /**
-     * ¿La señal venía degradándose de forma progresiva en los últimos ciclos?
-     * Excepción física para la heurística 14: si la potencia caía poco a poco
-     * (estás entrando a un garaje/sótano/ascensor), un salto a banda baja es legítimo
-     * y no debe penalizarse. Sin datos suficientes devuelve false (no podemos afirmar
-     * que se degradaba), de modo que la decisión recae en si la señal previa era fuerte.
-     */
-    private fun isSignalDegrading(recent: List<Int>): Boolean {
-        if (recent.size < 4) return false
-        val window = recent.takeLast(4)
-        val firstHalf = window.take(2).average()
-        val secondHalf = window.takeLast(2).average()
-        val sustainedDrop = (firstHalf - secondHalf) >= 6.0
-        val steps = window.zipWithNext().count { (a, b) -> b < a }
-        val mostlyDecreasing = steps >= window.size - 2 && (window.first() - window.last()) >= 6
-        return sustainedDrop || mostlyDecreasing
-    }
-
-    /**
      * Calcula el umbral dinámico según el contexto de densidad de celdas (vecinos)
      * Optimizamos para reducir falsos positivos en zonas rurales.
      */
@@ -548,71 +530,27 @@ object ThreatAnalyzer {
         // Excepción física: si la señal venía cayendo de forma progresiva (estás entrando
         // a un garaje/sótano), el salto a banda baja es legítimo y NO se penaliza.
         // Usa BandPlan para mapear EARFCN->banda (el EARFCN NO es monótono con la frecuencia).
-        run {
-            val isLte = active.radioTech == RadioTech.LTE
-            val curBand = active.band ?: active.arfcn?.let { BandPlan.earfcnToBandLte(it) }
-            eBandDowngrade = isLte && curBand != null && previousBand != null && previousDbm != null
-            if (isLte && curBand != null && previousBand != null
-                && BandPlan.isHighBand(previousBand) && BandPlan.isLowBand(curBand)) {
-                // ¿Veníamos con buena señal en la banda alta? (downgrade injustificado)
-                val prevStrong = previousDbm != null && previousDbm >= -90
-                // ¿Estaba la señal degradándose progresivamente? -> movimiento físico legítimo.
-                val degrading = isSignalDegrading(recentRegisteredDbm)
-
-                // v2.1 — DOS CONDICIONES NUEVAS, a partir de datos de campo.
-                //
-                // En 59 días, 12 de las 34 penalizaciones del historial fueron transiciones de
-                // banda alta a sub-GHz con la celda nueva a -101, -108, -111, incluso -116 dBm.
-                // Eso no es un downgrade forzado: es salir de la cobertura de una microcelda
-                // urbana y caer a la capa sub-GHz, el handover más corriente que existe en LTE.
-                //
-                // El modelo de ataque que esta heurística persigue es otro: un transmisor táctico
-                // CERCANO que te arrastra a una banda de gran alcance. Si te arrastra, es porque
-                // te ofrece una señal buena — no una agonizante. De ahí:
-                //
-                //   newStrong           -> la celda nueva se ve FUERTE en términos absolutos.
-                //   notCoverageFallback -> y no es más débil que la que tenías, que es la firma
-                //                          inequívoca de "he perdido la celda anterior".
-                //
-                // Ambas son condiciones NECESARIAS del ataque, así que no se pierde detección
-                // real; lo que se elimina es el handover rutinario a la capa de cobertura.
-                val newStrong = active.dbm >= -95
-                val notCoverageFallback = previousDbm != null && active.dbm >= previousDbm
-
-                // 3.0 (#10) — Mismo eNodeB: la propia estación base pasa el móvil a otra de sus
-                // portadoras. En los primeros datos de campo, los 9 avisos de H14 fueron así
-                // (79360544 -> 79360545, eNB 310002). No es un downgrade forzado: no se penaliza.
-                val sameSite = previousBandSite != null && previousBandSite == LteSite.key(active)
-
-                if (prevStrong && newStrong && notCoverageFallback && !degrading && !sameSite) {
-                    hBandDowngrade = false
-                    val from = BandPlan.approxFreqMhz(previousBand) ?: 0
-                    val to = BandPlan.approxFreqMhz(curBand) ?: 0
-                    reasons.add("Downgrade de banda forzado (${from}MHz→${to}MHz, B$previousBand→B$curBand)")
-                    score -= 25
-                }
-            }
-        }
-
+        // 3.2.0 (#56) — Las condiciones viven en BandDowngradeRule (LTE y 5G SA), sin cambios; la
+        // regla devuelve además POR QUÉ pasó (repliegue de cobertura, misma estación...).
+        //
         // 14b. 3.0 (#8) — Downgrade de banda en 5G SA (NR → NR). Misma regla y mismas
         // condiciones que en LTE, con la clase alta/baja sacada de la frecuencia del NR-ARFCN
         // (las bandas NR se solapan, así que no se usa un número de banda). Sin excepción de
         // "misma estación": el gNB ID tiene longitud variable y no se puede extraer del NCI.
         // Un cambio entre LTE y NR no se evalúa (N/A).
-        if (active.radioTech == RadioTech.NR) {
-            val curMhz = NrFrequency.dlMhz(active.arfcn)
-            val prevMhz = NrFrequency.dlMhz(previousNrArfcn)
-            eBandDowngrade = curMhz != null && prevMhz != null && previousDbm != null
-            if (eBandDowngrade && NrFrequency.isHigh(previousNrArfcn) && NrFrequency.isLow(active.arfcn)) {
-                val prevStrong = previousDbm!! >= -90
-                val newStrong = active.dbm >= -95
-                val notCoverageFallback = active.dbm >= previousDbm
-                if (prevStrong && newStrong && notCoverageFallback && !isSignalDegrading(recentRegisteredDbm)) {
-                    hBandDowngrade = false
-                    reasons.add("Downgrade de banda forzado (5G ${prevMhz!!.toInt()}MHz→${curMhz!!.toInt()}MHz)")
-                    score -= 25
-                }
-            }
+        val bandDowngrade = BandDowngradeRule.evaluate(
+            active = active,
+            previousBand = previousBand,
+            previousDbm = previousDbm,
+            previousBandSite = previousBandSite,
+            previousNrArfcn = previousNrArfcn,
+            recentRegisteredDbm = recentRegisteredDbm
+        )
+        eBandDowngrade = bandDowngrade.outcome.evaluated
+        if (bandDowngrade.outcome.failed) {
+            hBandDowngrade = false
+            reasons.add(bandDowngrade.failReason ?: BandDowngradeRule.REASON_PREFIX)
+            score -= BandDowngradeRule.PENALTY
         }
 
         // 15. Estabilidad de identidad RF (lifecycle): misma Cell ID con PCI/ARFCN mutados.
