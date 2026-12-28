@@ -125,6 +125,10 @@ regular coverage with **Continuous** GPS mode.
 - **Ciphering and signalling.** Android does not let an app read network messages. For example,
   the TAU/Attach rejects an LTE catcher uses happen before authentication and never reach the app.
 - **A passive catcher** that only listens and does not transmit: nothing measurable changes.
+- **A transmitter that is only strong.** A cell far stronger than everything around it, with a
+  coherent identity and nothing else wrong, is one kind of evidence (RF dominance): from 3.2.0 it
+  scores 75, shows in amber with its reasons and does not alarm until a second kind of evidence
+  appears. From an app it cannot be told from a festival antenna or from standing under a mast.
 - **An attack that copies a real cell well** (same PCI, EARFCN and similar power) and lasts only
   briefly: it may not complete the 3 cycles.
 - **What the phone does not report.** Each manufacturer exposes different data; that is why `N/A`
