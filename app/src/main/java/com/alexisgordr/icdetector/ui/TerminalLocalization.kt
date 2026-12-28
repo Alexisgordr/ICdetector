@@ -116,6 +116,12 @@ private val replacements = linkedMapOf(
     "Poda de histórico omitida: el reloj del teléfono va por delante de la última observación guardada; no se ha borrado nada." to
         "History pruning skipped: the phone's clock is ahead of the last stored observation; nothing was deleted.",
     "Poda de histórico omitida: borraría" to "History pruning skipped: it would delete",
+    // 3.2.0 — Poda por partes tras una pausa larga.
+    "Poda de histórico por partes: había" to "History pruned in parts: there were",
+    "registros caducados (de" to "expired records (of",
+    " %). Borrados los " to " %). Deleted the oldest ",
+    " más antiguos; el resto, en los próximos mantenimientos. Si la fecha del teléfono no es correcta, corrígela." to
+        "; the rest in the next maintenance runs. If the phone's date is wrong, correct it.",
     "registros (de" to "records (of",
     "; más del" to "; more than",
     "¿reloj adelantado? No se ha borrado nada." to "is the clock ahead? Nothing was deleted.",
@@ -177,6 +183,9 @@ private val replacements = linkedMapOf(
     "Consistencia MCC" to "MCC consistency",
     // 3.0 (corte de campaña) — H3 compara la servidora con la SIM: motivo guardado, abstenciones y diagnóstico.
     "Inconsistencia MCC: servidora" to "MCC inconsistency: serving",
+    // 3.2.0 (#59) — MCC de pruebas o no asignado.
+    " es un código de pruebas o no asignado (SIM " to " is a test or unallocated code (SIM ",
+    "El MCC de la servidora es un código de pruebas o no asignado: ninguna SIM puede estar en roaming en él." to "The serving cell's MCC is a test or unallocated code: no SIM can be roaming on it.",
     ", sin roaming ni vecinas con ese MCC" to ", no roaming and no neighbor with that MCC",
     "Inconsistencia MCC" to "MCC inconsistency",
     "sin ServiceState, no se sabe si hay roaming" to "no ServiceState, roaming unknown",

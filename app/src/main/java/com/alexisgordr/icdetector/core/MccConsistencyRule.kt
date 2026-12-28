@@ -34,12 +34,21 @@ object MccConsistencyRule {
     fun failReason(servingMcc: Int, simMcc: Int): String =
         "$REASON_PREFIX: servidora $servingMcc ≠ SIM $simMcc, sin roaming ni vecinas con ese MCC"
 
+    /**
+     * 3.2.0 (#59) — The serving MCC is a test, private or unallocated code ([TestPlmn]). Starts with
+     * [REASON_PREFIX] like [failReason], so every reader of stored reasons still recognises H3.
+     */
+    fun testPlmnReason(servingMcc: Int, simMcc: Int): String =
+        "$REASON_PREFIX: servidora ${TestPlmn.format(servingMcc)} es un código de pruebas o no asignado (SIM ${TestPlmn.format(simMcc)})"
+
     data class Result(
         val status: HeuristicStatus,
         /** Motivo para la fila si [status] es FAILED. */
         val failReason: String? = null,
         /** Por qué se abstuvo si [status] es NOT_EVALUATED. */
-        val abstention: MccAbstention? = null
+        val abstention: MccAbstention? = null,
+        /** 3.2.0 (#59) — Failed because the serving MCC can never be a roaming partner. */
+        val testPlmn: Boolean = false
     )
 
     /** Código MCC/MNC conocido: ni vacío ni "N/A". */
@@ -65,6 +74,11 @@ object MccConsistencyRule {
             ?: return abstain(MccAbstention.NO_SERVING_MCC)
         val simMcc = mccOfPlmn(service.simOperator) ?: return abstain(MccAbstention.NO_SIM)
         if (servingMcc == simMcc) return Result(HeuristicStatus.PASSED)
+        // 3.2.0 (#59) — Before the two exits below: nobody roams onto a test or unallocated code, and
+        // a neighbour announcing the same code is the same rig, not a border.
+        if (TestPlmn.isNeverRoamable(servingMcc)) {
+            return Result(HeuristicStatus.FAILED, failReason = testPlmnReason(servingMcc, simMcc), testPlmn = true)
+        }
         if (service.roaming) return abstain(MccAbstention.ROAMING)
         if (neighbours.any { mccOf(it.mcc) == servingMcc }) return abstain(MccAbstention.BORDER)
         return Result(HeuristicStatus.FAILED, failReason = failReason(servingMcc, simMcc))

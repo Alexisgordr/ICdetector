@@ -106,7 +106,9 @@ class StableSiteTest {
     @Test fun `real movement wins after an isolated poor fix`() {
         val c = MotionClassifier()
         c.observe(fix(0)); c.observe(fix(30_000, accuracy = 70f))
-        assertEquals(MotionState.MOVING, c.observe(fix(60_000, lat = 42.802, speed = 8f)).state)
+        // 3.2.0 (#52) — One fix away is not movement yet; the second one is.
+        assertEquals(MotionState.UNKNOWN, c.observe(fix(60_000, lat = 42.802, speed = 8f)).state)
+        assertEquals(MotionState.MOVING, c.observe(fix(75_000, lat = 42.803, speed = 8f)).state)
     }
 
     @Test fun `poor fixes never become static`() {
@@ -118,6 +120,7 @@ class StableSiteTest {
 
     @Test fun `real movement is moving and jitter is not`() {
         val moving = MotionClassifier(); moving.observe(fix(0))
+        moving.observe(fix(15_000, lat = 42.801, speed = 8f))
         assertEquals(MotionState.MOVING, moving.observe(fix(30_000, lat = 42.802, speed = 8f)).state)
         val jitter = MotionClassifier(); jitter.observe(fix(0, accuracy = 20f))
         assertNotEquals(MotionState.MOVING, jitter.observe(fix(30_000, lat = 42.8001, accuracy = 20f)).state)

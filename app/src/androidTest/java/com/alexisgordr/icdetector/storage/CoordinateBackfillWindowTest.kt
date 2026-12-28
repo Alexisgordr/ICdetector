@@ -47,5 +47,25 @@ class CoordinateBackfillWindowTest {
         assertEquals(40.4, db.getRecords().first().lat!!, 1e-9)
     }
 
+    /** 3.2.0 — Una fila con fecha futura (reloj adelantado un rato) ya no bloquea el relleno de su celda. */
+    @Test fun aRowStampedInTheFutureDoesNotBlockTheCell() {
+        val now = System.currentTimeMillis()
+        row(now + 365L * 24 * 60 * 60_000L)           // escrita con la fecha un año por delante
+        row(now - 30_000L)
+        assertEquals(1, fill(now))
+        val filled = db.getRecords().filter { it.lat != null }
+        assertEquals(1, filled.size)
+        assertEquals(40.4, filled.first().lat!!, 1e-9)
+    }
+
+    /** Una fila más reciente CON coordenadas sigue impidiendo rellenar hacia atrás. */
+    @Test fun aNewerLocatedRowStillStopsTheBackfill() {
+        val now = System.currentTimeMillis()
+        row(now - 60_000L)
+        db.logConnection(observedAtMs = now - 10_000L, netType = "LTE", cid = "100", mnc = "07", tac = "1",
+            mcc = "214", dbm = -90, radio = RadioTech.LTE, lat = 40.0, lon = -3.0)
+        assertEquals(0, fill(now))
+    }
+
     private companion object { const val NAME = "icdetector_history.db" }
 }

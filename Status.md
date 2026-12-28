@@ -165,6 +165,14 @@ areas below. Details in [docs/3.2.0-progress.md](docs/3.2.0-progress.md).
 | H14 | The band context and the "signal was falling" trend come only from settled readings, and the trend is per cell (alternating powers of two cells no longer read as a fall). H14 can now fail on modems that show the mixed reading; before, the mixed reading made the next one look like the same site | 5b6ab76 |
 | History rows written before 3.2.0 | One-off repair on upgrade to schema 27: rows with the mixed-reading pattern are flagged `rf_settled = 0` (166 in the author's backup of 2026-12-28) and the coordinates of bogus GPS fixes are removed (7 rows, the five field cases of #54). Nothing is deleted | 5b6ab76 |
 | History | A second row is written when the reading after a handover settles, so the correct PCI and channel of the new cell are stored at once | 5b6ab76 |
+| H3 | A serving MCC that no SIM can roam onto (001 test, 999 private, 000, 002-199, 800-899) fails H3 whatever Android says about roaming and whatever the neighbours announce: stored reason `Inconsistencia MCC: servidora 001 es un código de pruebas o no asignado (SIM 226)`. Before, `H3(roaming)` or `H3(frontera)`. Still −30: alone it does not alarm. A SIM of the same test network passes as before (#59) | phase 5 |
+| H17 (shadow), `ChurnMotion` | Motion comes from the displacement in the 15-minute window (fixes of 100 m or better; second-largest distance from the median point; `MOVING` above 300 m), not from the speed of the last fix. `STILL` needs fixes over half the window and one in the last 5 minutes; otherwise `UNKNOWN`. Values before and after 3.2.0 are not comparable (#52) | phase 5 |
+| Stable-Site (shadow): motion | `MOVING` needs the same sign in two fixes in a row (speed of 2.5 m/s or more, or distance from the start of the window); the static test ignores one outlier fix and needs two slow-speed samples to be refused. New reasons `MOVEMENT_SPEED` and `MOVEMENT_DISTANCE` in `site_motion_days` and the episodes (#52, #55) | phase 5 |
+| Stable-Site (shadow): trigger | No trigger for a sibling sector (same operator, tracking area and eNodeB) of a cell established at the site, if the candidate has clean history on 3 earlier days: reason `SIBLING_SECTOR_KNOWN_AT_SITE` (#55) | phase 5 |
+| Stable-Site: silent notice | An episode opened without a fix of 50 m or better can be notified if, within 5 minutes and with the episode still open, a precise fix inside the error circle of the starting fix confirms the mature site (#55). Enforcement stays disabled | phase 5 |
+| Local trust | The cached evidence is refreshed when the PCI or the channel of the reading changes, not only the identity: the reconfiguration candidate is the one of the reading being judged | phase 5 |
+| Stored coordinates | The back-fill of a row without position takes the newest row of the cell that is not later than the fix: one row stamped in the future no longer blocks its cell | phase 5 |
+| Retention | With more than 25 % of the history due, the oldest 5 % is deleted per maintenance run instead of skipping for ever; the other age-based tables wait for the normal prune. `site_cell_events` is kept 1 day (was 14) | phase 5 |
 
 ## Known limitations and open items
 
@@ -201,9 +209,10 @@ areas below. Details in [docs/3.2.0-progress.md](docs/3.2.0-progress.md).
   stops readings without a warning. See [MANUAL → Technical limitations](MANUAL.md#15-technical-limitations).
 - **Forensic storage** has only a sample cap (20,000); an age or size cap is left for after the
   campaign.
-- **Retention after a long pause.** When monitoring restarts after more than about 30 days, the
-  age-based prune would delete more than 25 % of the history and is skipped until new rows bring
-  the share down; the history can temporarily hold up to about four times the 120-day retention.
+- **Retention after a long pause.** When monitoring restarts after more than about 30 days, more
+  than 25 % of the history is due at once. It is deleted in daily parts (the oldest 5 % per
+  maintenance run), so it takes from a few days to about a month to catch up; until 3.1.8 it was
+  never deleted again.
 - **No ground truth, no negative control, limited coverage** — see
   [README → What the field campaign can and cannot show](README.md#-what-the-field-campaign-can-and-cannot-show).
 

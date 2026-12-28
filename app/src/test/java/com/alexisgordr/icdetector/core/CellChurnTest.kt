@@ -11,10 +11,10 @@ import java.io.File
 class CellChurnTest {
     private val minute = 60_000L
     private fun id(cid: String, tac: String = "100") = ServingIdentityChange.Identity("214", "07", tac, cid, RadioTech.LTE)
-    private fun CellChurn.at(nowMs: Long, speed: Float? = 0f, fixAge: Long? = 5_000L) = snapshot(nowMs, speed, fixAge)
+    private fun CellChurn.at(nowMs: Long, motion: ChurnMotion = ChurnMotion.STILL) = snapshot(nowMs, motion)
 
     @Test fun `empty - nothing observed`() {
-        assertEquals(ChurnSnapshot(0, 0, ChurnMotion.UNKNOWN), CellChurn().snapshot(0L, null, null))
+        assertEquals(ChurnSnapshot(0, 0, ChurnMotion.UNKNOWN), CellChurn().snapshot(0L, ChurnMotion.UNKNOWN))
     }
 
     @Test fun `stable - one cell for an hour is one identity and no change`() {
@@ -32,9 +32,9 @@ class CellChurnTest {
     @Test fun `a 6-cell trip while moving`() {
         val churn = CellChurn()
         listOf("A", "B", "C", "D", "E", "F").forEachIndexed { i, cid -> churn.observe(id(cid, tac = "${100 + i}"), i * 2 * minute) }
-        assertEquals(ChurnSnapshot(6, 5, ChurnMotion.MOVING), churn.at(10 * minute, speed = 20f))
+        assertEquals(ChurnSnapshot(6, 5, ChurnMotion.MOVING), churn.at(10 * minute, ChurnMotion.MOVING))
         // 15 min después del último cambio solo queda la servidora actual.
-        assertEquals(ChurnSnapshot(1, 0, ChurnMotion.MOVING), churn.at(10 * minute + CellChurn.WINDOW_MS + 1, speed = 20f))
+        assertEquals(ChurnSnapshot(1, 0, ChurnMotion.MOVING), churn.at(10 * minute + CellChurn.WINDOW_MS + 1, ChurnMotion.MOVING))
     }
 
     @Test fun `the serving cell at the start of the window counts, changes before it do not`() {
@@ -123,12 +123,11 @@ class CellChurnTest {
         assertEquals(ChurnSnapshot(1, 0, ChurnMotion.STILL), churn.at(3 * minute))
     }
 
-    @Test fun `an old fix, a fix of unknown age or no speed give UNKNOWN motion`() {
-        assertEquals(ChurnMotion.UNKNOWN, CellChurn.motionOf(30f, 61_000L))
-        assertEquals(ChurnMotion.UNKNOWN, CellChurn.motionOf(30f, null))
-        assertEquals(ChurnMotion.UNKNOWN, CellChurn.motionOf(null, 1_000L))
-        assertEquals(ChurnMotion.UNKNOWN, CellChurn.motionOf(Float.NaN, 1_000L))
-        assertEquals(ChurnMotion.MOVING, CellChurn.motionOf(2.5f, 60_000L))
-        assertEquals(ChurnMotion.STILL, CellChurn.motionOf(2.4f, 0L))
+    @Test fun `the motion of the snapshot is the one given - it no longer comes from a speed sample`() {
+        val churn = CellChurn(); churn.observe(id("A"), 0)
+        ChurnMotion.values().forEach { assertEquals(it, churn.snapshot(minute, it).motion) }
+        val service = listOf(File("src/main/java"), File("app/src/main/java")).first { it.exists() }
+            .resolve("com/alexisgordr/icdetector/service/MiniICService.kt").readText()
+        assertTrue(service.contains("cellChurn.snapshot(deliveredAtElapsedMs, displacementMotion.classify(deliveredAtElapsedMs))"))
     }
 }

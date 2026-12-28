@@ -11,6 +11,8 @@ object MaintenanceReport {
         data class Failed(val errorType: String) : Prune
         /** 3.0 — No se podó: la guardia del reloj ([RetentionClockGuard]) lo impidió. */
         data class Skipped(val reason: RetentionClockGuard.Decision) : Prune
+        /** 3.2.0 — Había demasiado caducado para borrarlo de una vez: se borró solo el trozo más antiguo. */
+        data class Partial(val historyRowsDeleted: Int, val due: Int, val total: Int) : Prune
     }
 
     fun pruneLine(outcome: Prune, retentionDays: Int): String? = when (outcome) {
@@ -21,10 +23,11 @@ object MaintenanceReport {
         is Prune.Skipped -> when (val reason = outcome.reason) {
             is RetentionClockGuard.Decision.CutoffAfterNewest ->
                 "⚠️ Poda de histórico omitida: el reloj del teléfono va por delante de la última observación guardada; no se ha borrado nada."
-            is RetentionClockGuard.Decision.TooManyRows ->
-                "⚠️ Poda de histórico omitida: borraría ${reason.due} registros (de ${reason.total}; más del " +
-                    "${(RetentionClockGuard.MAX_SHARE * 100).toInt()} %); ¿reloj adelantado? No se ha borrado nada."
-            RetentionClockGuard.Decision.Prune -> null
+            is RetentionClockGuard.Decision.PruneOldest, RetentionClockGuard.Decision.Prune -> null
         }
+        is Prune.Partial ->
+            "⚠️ Poda de histórico por partes: había ${outcome.due} registros caducados (de ${outcome.total}; más del " +
+                "${(RetentionClockGuard.MAX_SHARE * 100).toInt()} %). Borrados los ${outcome.historyRowsDeleted} más antiguos; " +
+                "el resto, en los próximos mantenimientos. Si la fecha del teléfono no es correcta, corrígela."
     }
 }

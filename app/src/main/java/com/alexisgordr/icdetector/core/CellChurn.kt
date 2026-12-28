@@ -1,6 +1,9 @@
 package com.alexisgordr.icdetector.core
 
-/** 3.1.0 (H17) — Movimiento del teléfono según la velocidad de un fix reciente. */
+/**
+ * 3.1.0 (H17) — Movimiento del teléfono. 3.2.0 (#52): según el desplazamiento en la ventana de
+ * 15 min ([DisplacementMotion]), no según la velocidad de un fix.
+ */
 enum class ChurnMotion { STILL, MOVING, UNKNOWN }
 
 /**
@@ -68,11 +71,10 @@ internal class CellChurn(private val windowMs: Long = WINDOW_MS) {
     }
 
     /**
-     * Estado en [nowMs]. [speedMps] y [fixAgeMs] son los del último fix: el movimiento solo se
-     * deduce de un fix de 60 s o menos ([MobileCellIdFixAge]); si no, UNKNOWN.
+     * Estado en [nowMs]. [motion] lo da [DisplacementMotion.classify] para esa misma ventana.
      */
     @Synchronized
-    fun snapshot(nowMs: Long, speedMps: Float?, fixAgeMs: Long?): ChurnSnapshot {
+    fun snapshot(nowMs: Long, motion: ChurnMotion): ChurnSnapshot {
         prune(nowMs)
         val since = nowMs - windowMs
         // Una lectura recibida después de [nowMs] (mientras se analizaba esta) no entra en su foto.
@@ -80,7 +82,7 @@ internal class CellChurn(private val windowMs: Long = WINDOW_MS) {
         return ChurnSnapshot(
             distinctCells15m = upToNow.map { it.key }.toSet().size,
             changes15m = upToNow.count { it.isChange && it.startMs >= since },
-            motion = motionOf(speedMps, fixAgeMs)
+            motion = motion
         )
     }
 
@@ -92,15 +94,5 @@ internal class CellChurn(private val windowMs: Long = WINDOW_MS) {
 
     companion object {
         const val WINDOW_MS = 15L * 60L * 1000L
-
-        /** Igual que el umbral de movimiento de Stable-Site: por encima, el teléfono se desplaza. */
-        const val MOVING_MIN_SPEED_MPS = 2.5f
-
-        fun motionOf(speedMps: Float?, fixAgeMs: Long?): ChurnMotion = when {
-            !MobileCellIdFixAge.usable(fixAgeMs) -> ChurnMotion.UNKNOWN
-            speedMps == null || !speedMps.isFinite() || speedMps < 0f -> ChurnMotion.UNKNOWN
-            speedMps >= MOVING_MIN_SPEED_MPS -> ChurnMotion.MOVING
-            else -> ChurnMotion.STILL
-        }
     }
 }

@@ -21,7 +21,7 @@ class StableSiteNoticesWiringTest {
         val cycle = service.substringAfter("cellProcessingMutex.withLock {").substringBefore("private fun onAnalysisFailed(")
         val evaluate = cycle.indexOf("dbHelper.evaluateStableSiteCandidate(")
         val observe = cycle.indexOf("dbHelper.observeStableSiteEpisodeStart(activeRaw.identityKey, stableSitePreviousIdentity)")
-        val record = cycle.indexOf("recordStableSiteEpisodeStart(episodeObservation, stableSiteCandidate)")
+        val record = cycle.indexOf("recordStableSiteEpisodeStart(episodeObservation, stableSiteCandidate, currentLocation?.toObservedFix(), deliveredAtElapsedMs)")
         val apply = cycle.indexOf("dbHelper.applyStableSiteDecision(stableSiteCandidate, activeRaw, siteKeys)")
         assertTrue(evaluate in 0 until observe); assertTrue(observe < record); assertTrue(record < apply)
         assertFalse("ya no hay observación sin anotar el inicio", cycle.contains("dbHelper.observeStableSiteEpisode(activeRaw"))

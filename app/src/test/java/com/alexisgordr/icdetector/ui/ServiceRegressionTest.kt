@@ -156,7 +156,9 @@ class ServiceRegressionTest {
         val db = source("storage/CellDbHelper.kt")
         assertTrue(db.contains("COORDINATE_BACKFILL_WINDOW_MS = 2L * 60_000L"))
         // 3.0 (#23) — La ventana se mide con el instante de la fila (texto local solo en filas antiguas).
-        assertTrue(db.contains("AND \${observedSince()} AND \${ObservationTime.untilClause(COLUMN_OBSERVED_AT_MS, COLUMN_TIMESTAMP)}"))
+        // 3.2.0 — untilClause tiene nombre (notAfterFix): se usa también dentro de la subconsulta.
+        assertTrue(db.contains("val notAfterFix = ObservationTime.untilClause(COLUMN_OBSERVED_AT_MS, COLUMN_TIMESTAMP)"))
+        assertTrue(db.contains("\"AND \${observedSince()} AND \$notAfterFix\","))
         val service = source("service/MiniICService.kt")
         assertEquals(2, Regex("fixTimeMs = (loc|location)\\.time").findAll(service).count())
     }

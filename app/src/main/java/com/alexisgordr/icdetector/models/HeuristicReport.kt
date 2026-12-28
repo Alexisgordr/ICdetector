@@ -37,6 +37,8 @@ data class HeuristicReport(
     val cellChurn: HeuristicStatus = HeuristicStatus.NOT_EVALUATED,
     /** 3.0 (corte de campaña) — Por qué H3 se abstuvo, si se abstuvo (ver [MccAbstention]). */
     val mccAbstention: MccAbstention? = null,
+    /** 3.2.0 (#59) — H3 falló porque el MCC de la servidora es de pruebas o no asignado (ver TestPlmn). */
+    val mccTestPlmn: Boolean = false,
     /** 3.0 (corte de campaña) — La servidora es CSG (femtocelda): H1, H2, H5, H6 y H7 no se evalúan. */
     val csgCell: Boolean = false,
     /** 3.0 (corte de campaña) — H11 se abstuvo porque el fix GPS era demasiado viejo o de edad desconocida. */

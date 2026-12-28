@@ -28,12 +28,19 @@ class StableSiteMotionReasonTest {
         assertTrue(e.durationSeconds >= 120)
     }
 
-    @Test fun `slow walking speed is reported as movement and stays unknown`() {
+    @Test fun `slow walking speed in two fixes is reported as movement and stays unknown`() {
         val c = MotionClassifier()
-        listOf(0L, 30_000L, 60_000L, 90_000L).forEach { c.observe(fix(it)) }
+        listOf(0L, 30_000L, 60_000L).forEach { c.observe(fix(it)) }
+        c.observe(fix(90_000, speed = 2.0f))
         val e = c.observe(fix(120_000, speed = 2.0f))
         assertEquals(MotionState.UNKNOWN, e.state)
         assertEquals(MotionReason.MOVEMENT, e.reason)
+    }
+
+    @Test fun `one slow-speed sample does not undo two static minutes`() {
+        val c = MotionClassifier()
+        listOf(0L, 30_000L, 60_000L, 90_000L).forEach { c.observe(fix(it)) }
+        assertEquals(MotionState.STATIC_CONFIRMED, c.observe(fix(120_000, speed = 2.0f)).state)
     }
 
     @Test fun `a compact two-minute window is still static`() {

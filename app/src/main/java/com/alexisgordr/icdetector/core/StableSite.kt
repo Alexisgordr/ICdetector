@@ -8,7 +8,12 @@ enum class MotionState { UNKNOWN, STATIC_CONFIRMED, MOVING }
  * required two minutes, but the fixes are spread beyond the static envelope; before, this was
  * reported as INSUFFICIENT_DURATION. Only the terminal log shows it; it is not stored.
  */
-enum class MotionReason { FIRST_FIX, INSUFFICIENT_DURATION, ACCURACY_POOR, NO_RECENT_FIX, STATIC, MOVEMENT, POSITIONS_DISPERSED }
+/**
+ * 3.2.0 (#52, #55) — MOVING now says which branch decided it: [MOVEMENT_SPEED] (two fixes in a row at
+ * 2.5 m/s or more) or [MOVEMENT_DISTANCE] (two fixes in a row away from the start of the window).
+ * [MOVEMENT] remains for "slow speed seen, not static" and for rows written before 3.2.0.
+ */
+enum class MotionReason { FIRST_FIX, INSUFFICIENT_DURATION, ACCURACY_POOR, NO_RECENT_FIX, STATIC, MOVEMENT, POSITIONS_DISPERSED, MOVEMENT_SPEED, MOVEMENT_DISTANCE }
 enum class StableSiteFeatureState { UNAVAILABLE, BOOTSTRAP, LEARNING, SHADOW_READY, ACTIVE }
 enum class StableSiteNovelty { KNOWN_AT_SITE, SITE_NOVEL, GLOBALLY_NOVEL }
 enum class NeighbourEvidenceCapability { FULL_NEIGHBOUR_IDENTITY, RF_NEIGHBOUR_ONLY, NO_NEIGHBOUR_DATA }
@@ -144,6 +149,10 @@ class MotionClassifier(
     private val gracePeriodMs = expectedFixIntervalMs * 4
     private var lastAcceptedFixTime = Long.MIN_VALUE
     private var latest = MotionEvidence(MotionState.UNKNOWN, reason = MotionReason.NO_RECENT_FIX)
+    // 3.2.0 (#52, #55) — One sample does not move the phone. Indoors a single fix can report a
+    // speed of 2-3 m/s or land 60 m away; MOVING needs the same sign in two fixes in a row.
+    private var previousFast = false
+    private var previousFar = false
 
     /**
      * [nowElapsedMs] is SystemClock.elapsedRealtime at delivery. A fix older than the grace period
@@ -156,11 +165,11 @@ class MotionClassifier(
         // evidence only once, and an older callback must not rewind or inflate the window.
         if (fix.elapsedRealtimeMs <= lastAcceptedFixTime) return latest
         if (fix.elapsedRealtimeMs <= 0 || fix.accuracyM > MAX_ACCURACY_M || !fix.accuracyM.isFinite()) {
-            if (lastAcceptedFixTime == Long.MIN_VALUE || fix.elapsedRealtimeMs - lastAcceptedFixTime > gracePeriodMs) fixes.clear()
+            if (lastAcceptedFixTime == Long.MIN_VALUE || fix.elapsedRealtimeMs - lastAcceptedFixTime > gracePeriodMs) forgetWindow()
             latest = MotionEvidence(MotionState.UNKNOWN, accuracyM = fix.accuracyM, reason = MotionReason.ACCURACY_POOR)
             return latest
         }
-        if (lastAcceptedFixTime != Long.MIN_VALUE && fix.elapsedRealtimeMs - lastAcceptedFixTime > gracePeriodMs) fixes.clear()
+        if (lastAcceptedFixTime != Long.MIN_VALUE && fix.elapsedRealtimeMs - lastAcceptedFixTime > gracePeriodMs) forgetWindow()
         lastAcceptedFixTime = fix.elapsedRealtimeMs
         fixes.addLast(fix)
         while (fixes.isNotEmpty() && fix.elapsedRealtimeMs - fixes.first().elapsedRealtimeMs > requiredStaticMs + 60_000L) fixes.removeFirst()
@@ -169,16 +178,31 @@ class MotionClassifier(
         val duration = ((fix.elapsedRealtimeMs - first.elapsedRealtimeMs) / 1_000L).coerceAtLeast(0)
         val reliableSpeed = fix.speedMps?.takeIf { it.isFinite() && it >= 0f }
         val movementThreshold = max(40f, first.accuracyM + fix.accuracyM)
-        if ((reliableSpeed != null && reliableSpeed >= 2.5f) || distance > movementThreshold) {
+        val fastNow = reliableSpeed != null && reliableSpeed >= 2.5f
+        val farNow = distance > movementThreshold
+        val byDistance = farNow && previousFar
+        val bySpeed = fastNow && previousFast
+        previousFast = fastNow
+        previousFar = farNow
+        if (byDistance || bySpeed) {
+            // The window restarts at this fix: "far from the start" starts again, the speed carries on.
             fixes.clear(); fixes.addLast(fix)
-            latest = MotionEvidence(MotionState.MOVING, duration, fix.accuracyM, distance, MotionReason.MOVEMENT)
+            previousFar = false
+            latest = MotionEvidence(MotionState.MOVING, duration, fix.accuracyM, distance,
+                if (byDistance) MotionReason.MOVEMENT_DISTANCE else MotionReason.MOVEMENT_SPEED)
             return latest
         }
         val envelope = max(25f, fixes.maxOf { it.accuracyM } * 1.5f)
-        val maxDistance = fixes.maxOf { distanceMeters(first.latitude, first.longitude, it.latitude, it.longitude) }
+        // 3.2.0 — With four fixes or more the spread ignores one outlier (the same measure as H17's
+        // DisplacementMotion); with fewer, the largest distance from the first fix as before.
+        val maxDistance = if (fixes.size >= ROBUST_MIN_FIXES) {
+            DisplacementMotion.robustDisplacement(fixes.map { it.latitude to it.longitude })
+        } else {
+            fixes.maxOf { distanceMeters(first.latitude, first.longitude, it.latitude, it.longitude) }
+        }
         val longEnough = duration * 1_000L >= requiredStaticMs
         val compact = maxDistance <= envelope
-        val slowMovement = fixes.any { (it.speedMps ?: 0f) > 1.5f }
+        val slowMovement = fixes.count { (it.speedMps ?: 0f) > 1.5f } >= 2
         val static = longEnough && compact && !slowMovement
         // 3.0 — The reason names the real cause (same conditions as before, only the label changes).
         val reason = when {
@@ -198,13 +222,20 @@ class MotionClassifier(
     /** [nowElapsedMs]: SystemClock.elapsedRealtime. Deep sleep counts, so a long sleep expires the window. */
     @Synchronized fun current(nowElapsedMs: Long): MotionEvidence {
         if (lastAcceptedFixTime == Long.MIN_VALUE || nowElapsedMs - lastAcceptedFixTime > gracePeriodMs) {
-            fixes.clear()
+            forgetWindow()
             latest = MotionEvidence(MotionState.UNKNOWN, reason = MotionReason.NO_RECENT_FIX)
         }
         return latest
     }
+    private fun forgetWindow() {
+        fixes.clear()
+        previousFast = false
+        previousFar = false
+    }
+
     companion object {
         private const val MAX_ACCURACY_M = 50f
+        private const val ROBUST_MIN_FIXES = 4
         /** Clock granularity between the Location stamp and the delivery read; not a new threshold. */
         private const val FUTURE_TOLERANCE_MS = 1_000L
         /** 3.1.0 (#47) — El haversine de [CellGeometry.distanceMeters]; antes tenía su propia copia. */
@@ -241,7 +272,9 @@ data class StableSiteEvidence(
     val fullNeighbourDays: Int = siteNeighbourDays,
     val rfNeighbourDays: Int = 0,
     val neighbourCapability: NeighbourEvidenceCapability = if (siteNeighbourDays > 0) NeighbourEvidenceCapability.FULL_NEIGHBOUR_IDENTITY else NeighbourEvidenceCapability.NO_NEIGHBOUR_DATA,
-    val maturityReason: String = "UNKNOWN"
+    val maturityReason: String = "UNKNOWN",
+    /** 3.2.0 (#55) — The candidate is a sibling sector of a cell established at the site (see StableSiteSiblings). */
+    val siblingKnownAtSite: Boolean = false
 )
 
 data class StableSiteDecision(
@@ -261,13 +294,22 @@ data class StableSiteDecision(
 data class StableSiteEpisodeObservation(val episodeId: String?, val created: Boolean)
 
 object StableSiteEvaluator {
+    const val REASON_TRIGGER = "NEW_SERVING_WHILE_STATIC_AT_MATURE_SITE"
+    const val REASON_SIBLING = "SIBLING_SECTOR_KNOWN_AT_SITE"
     fun evaluate(e: StableSiteEvidence, enforcementEnabled: Boolean = STABLE_SITE_ENFORCEMENT_ENABLED): StableSiteDecision {
         val novelty = when { e.currentServingDays >= 3 -> StableSiteNovelty.KNOWN_AT_SITE; e.currentSeenGlobally -> StableSiteNovelty.SITE_NOVEL; else -> StableSiteNovelty.GLOBALLY_NOVEL }
-        val would = e.featureState in setOf(StableSiteFeatureState.SHADOW_READY, StableSiteFeatureState.ACTIVE) &&
+        val newWhileStatic = e.featureState in setOf(StableSiteFeatureState.SHADOW_READY, StableSiteFeatureState.ACTIVE) &&
             e.motion.state == MotionState.STATIC_CONFIRMED && e.previousServingDays >= 3 &&
             e.currentServingDays < 3 && e.currentNeighbourDays < 2
+        // 3.2.0 (#55) — Another sector of an eNodeB established here is not a new cell at this site.
+        val would = newWhileStatic && !e.siblingKnownAtSite
+        val reason = when {
+            would -> REASON_TRIGGER
+            newWhileStatic -> REASON_SIBLING
+            else -> "INSUFFICIENT_CONTEXT"
+        }
         return StableSiteDecision(e.featureState, novelty, would, enforcementEnabled && would && e.featureState == StableSiteFeatureState.ACTIVE,
-            e.siteKey, if (would) "NEW_SERVING_WHILE_STATIC_AT_MATURE_SITE" else "INSUFFICIENT_CONTEXT", e)
+            e.siteKey, reason, e)
     }
 }
 

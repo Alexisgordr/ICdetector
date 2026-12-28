@@ -724,6 +724,7 @@ object ThreatAnalyzer {
             powerJump = status(ePowerJump, hPowerJump),
             mccConsistency = status(eMcc, hMcc),
             mccAbstention = mccResult.abstention,
+            mccTestPlmn = mccResult.testPlmn,
             csgCell = csgCell,
             mobileCellIdFixTooOld = h11FixTooOld,
             mobileCellIdFixImprecise = h11FixImprecise,

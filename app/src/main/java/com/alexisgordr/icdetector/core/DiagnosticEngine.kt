@@ -58,7 +58,7 @@ object DiagnosticEngine {
             // 3.0 (corte de campaña) — H3 compara la servidora con la SIM (MccConsistencyRule).
             HeuristicDiagnostic(3, "Consistencia MCC", r.mccConsistency, when (r.mccConsistency) {
                 HeuristicStatus.PASSED -> H3_PASSED_EXPLANATION
-                HeuristicStatus.FAILED -> H3_FAILED_EXPLANATION
+                HeuristicStatus.FAILED -> if (r.mccTestPlmn) H3_TEST_PLMN_EXPLANATION else H3_FAILED_EXPLANATION
                 HeuristicStatus.NOT_EVALUATED -> "N/A: ${r.mccAbstention?.text ?: H3_UNKNOWN_ABSTENTION}."
             }),
             HeuristicDiagnostic(4, "Límite MNC", r.mncCount,
@@ -163,6 +163,7 @@ object DiagnosticEngine {
     const val H9_NA_EXPLANATION = "N/A: Android no expone el estado de cifrado a aplicaciones sin privilegios; regla reservada."
     /** 3.0 (corte de campaña) — Explicaciones de H3 (servidora frente a SIM). */
     const val H3_PASSED_EXPLANATION = "El MCC de la servidora coincide con el de la SIM."
+    const val H3_TEST_PLMN_EXPLANATION = "El MCC de la servidora es un código de pruebas o no asignado: ninguna SIM puede estar en roaming en él."
     const val H3_FAILED_EXPLANATION = "El MCC de la servidora no es el de la SIM, sin roaming y sin vecinas con ese MCC."
     const val H3_UNKNOWN_ABSTENTION = "faltan datos de la SIM o de la servidora"
     const val H8_FAILED_EXPLANATION = "Calidad de dato: el módem informa un canal fuera de la tabla 3GPP. No es evidencia de ataque y no resta puntos."

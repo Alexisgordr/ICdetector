@@ -178,6 +178,8 @@ class CellDbHelper(
         const val TABLE_SERVICE_STATE_EVENTS = "service_state_events"
         /** Tope de eventos de servicio conservados, además de la poda por antigüedad. */
         const val MAX_SERVICE_STATE_EVENTS = 5000
+        /** 3.2.0 — site_cell_events es una clave de deduplicación por minuto: un día de margen. */
+        const val SITE_EVENT_RETENTION_MS = 24L * 60 * 60 * 1000
         const val TABLE_INCIDENTS = "incidents"
         const val TABLE_FORENSIC_CASES = "forensic_cases"
         const val TABLE_FORENSIC_SAMPLES = "forensic_samples"
@@ -293,15 +295,13 @@ class CellDbHelper(
             arrayOf(TABLE_SITE_RF_NEIGHBOURS)
         ).use { it.moveToFirst() }
         if (!exists) return
-        val valid = "((radio='LTE' AND arfcn BETWEEN 0 AND 262143 AND pci BETWEEN 0 AND 503) OR " +
-            "(radio='NR' AND arfcn BETWEEN 0 AND 3279165 AND pci BETWEEN 0 AND 1007) OR " +
-            "(radio='UMTS' AND arfcn BETWEEN 0 AND 16383 AND pci BETWEEN 0 AND 511)) AND " +
-            "fingerprint=('RFCTX:v1:'||radio||':'||arfcn||':'||pci)"
+        // 3.2.0 (#47) — Primero se pregunta, con una lectura: lo normal es que no haya nada que
+        // borrar, y antes se abría una transacción de escritura en cada apertura para nada.
+        val needed = db.rawQuery(SiteRfSweep.NEEDED, null).use { it.moveToFirst() && it.getInt(0) != 0 }
+        if (!needed) return
         db.beginTransaction()
         try {
-            db.execSQL("DELETE FROM $TABLE_SITE_RF_NEIGHBOUR_DAYS WHERE EXISTS (SELECT 1 FROM $TABLE_SITE_RF_NEIGHBOURS r WHERE r.site_key=$TABLE_SITE_RF_NEIGHBOUR_DAYS.site_key AND r.fingerprint=$TABLE_SITE_RF_NEIGHBOUR_DAYS.fingerprint AND NOT ($valid))")
-            db.execSQL("DELETE FROM $TABLE_SITE_RF_NEIGHBOURS WHERE NOT ($valid)")
-            db.execSQL("DELETE FROM $TABLE_SITE_RF_NEIGHBOUR_DAYS WHERE NOT EXISTS (SELECT 1 FROM $TABLE_SITE_RF_NEIGHBOURS r WHERE r.site_key=$TABLE_SITE_RF_NEIGHBOUR_DAYS.site_key AND r.fingerprint=$TABLE_SITE_RF_NEIGHBOUR_DAYS.fingerprint)")
+            SiteRfSweep.STATEMENTS.forEach(db::execSQL)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
@@ -1217,7 +1217,25 @@ class CellDbHelper(
             arrayOf(siteKey, current.identityKey)
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
         val previousDays = effectivePreviousIdentity?.let { roleDays(it, "SERVING") } ?: 0
-        val evidence = StableSiteEvidence(siteKey, state, servingDays, staticDays, maxOf(neighbourDays, rfNeighbourDays), currentServingDays, currentNeighbourDays, globallyKnown, previousDays, motion, servingObs, effectivePreviousIdentity, neighbourDays, rfNeighbourDays, maturity.capability, maturity.reason)
+        // 3.2.0 (#55) — ¿Es otro sector de un eNodeB ya establecido en este sitio? Solo se consulta
+        // cuando la celda aún no es conocida aquí (lo único que puede disparar). La candidata
+        // necesita además historial limpio propio en días anteriores: ver StableSiteSiblings.
+        val siblingKnownAtSite = currentServingDays < 3 && run {
+            val establishedAtSite = db.rawQuery(
+                "SELECT cell_identity FROM $TABLE_SITE_DAYS WHERE site_key=? AND role='SERVING' GROUP BY cell_identity HAVING COUNT(*)>=3",
+                arrayOf(siteKey)
+            ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+            if (establishedAtSite.isEmpty()) return@run false
+            val today = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
+            val cleanEarlierDays = scalar(
+                "SELECT COUNT(DISTINCT substr($COLUMN_TIMESTAMP,1,10)) FROM $TABLE_HISTORY WHERE $COLUMN_CID=? AND $COLUMN_MNC=? AND $COLUMN_TAC=? AND $COLUMN_MCC=? AND $COLUMN_RADIO=? " +
+                    "AND ${StoredReasons.cleanSql(COLUMN_FAILED_H)} AND substr($COLUMN_TIMESTAMP,1,10) < ?",
+                arrayOf(current.cellId, current.mnc, current.tac, current.mcc, current.radioTech.name, today)
+            )
+            com.alexisgordr.icdetector.core.StableSiteSiblings.siblingKnownAtSite(current.identityKey, establishedAtSite, cleanEarlierDays)
+        }
+        val evidence = StableSiteEvidence(siteKey, state, servingDays, staticDays, maxOf(neighbourDays, rfNeighbourDays), currentServingDays, currentNeighbourDays, globallyKnown, previousDays, motion, servingObs, effectivePreviousIdentity, neighbourDays, rfNeighbourDays, maturity.capability, maturity.reason,
+            siblingKnownAtSite = siblingKnownAtSite)
         // v2.9.0 initially measures wouldTrigger in shadow mode. Activation is deliberately
         // deferred until field telemetry demonstrates an acceptable false-positive rate.
         return StableSiteEvaluator.evaluate(evidence)
@@ -2012,6 +2030,12 @@ class CellDbHelper(
      * 3.0 — Antes de borrar, [RetentionClockGuard] comprueba que la hora de pared sea creíble frente
      * a los datos. Si no lo es, no se poda ninguna tabla por antigüedad (todas usan esa hora) y se
      * devuelve [MaintenanceReport.Prune.Skipped].
+     *
+     * 3.2.0 — Si hay más de una cuarta parte del historial caducada (pausa larga, o reloj
+     * adelantado), ya no se omite para siempre: se borra el trozo más antiguo y se devuelve
+     * [MaintenanceReport.Prune.Partial] (ver [RetentionClockGuard]). Y lo que no depende de la
+     * antigüedad de los datos se limpia siempre: las claves de deduplicación de Stable-Site y el
+     * tope de eventos de servicio.
      */
     fun pruneOldRecords(daysToKeep: Int = DEFAULT_RETENTION_DAYS): MaintenanceReport.Prune {
         val nowMs = System.currentTimeMillis()
@@ -2031,9 +2055,31 @@ class CellDbHelper(
                 if (c.moveToFirst()) c.getInt(0) to c.getInt(1) else 0 to 0
             }
             val guard = RetentionClockGuard.decide(cutoff, newest, rowsDue = due, totalRows = total)
-            if (guard != RetentionClockGuard.Decision.Prune) {
+            // 3.2.0 — Fuera de la guardia. site_cell_events solo sirve de clave de deduplicación por
+            // minuto (nadie la lee): con un día sobra, y borrarla de más no pierde nada aunque el
+            // reloj esté mal. Antes se guardaba 14 días (31.552 filas en el móvil del autor). El tope
+            // de eventos de servicio va por número de filas, no por fecha.
+            db.delete(TABLE_SITE_EVENTS, "seen_ms < ?", arrayOf((nowMs - SITE_EVENT_RETENTION_MS).toString()))
+            db.execSQL(
+                "DELETE FROM $TABLE_SERVICE_STATE_EVENTS WHERE id NOT IN " +
+                    "(SELECT id FROM $TABLE_SERVICE_STATE_EVENTS ORDER BY ts_ms DESC, id DESC LIMIT $MAX_SERVICE_STATE_EVENTS)"
+            )
+            if (guard is RetentionClockGuard.Decision.CutoffAfterNewest) {
                 db.setTransactionSuccessful()
                 return MaintenanceReport.Prune.Skipped(guard)
+            }
+            if (guard is RetentionClockGuard.Decision.PruneOldest) {
+                // Solo el historial, y solo sus filas caducadas más antiguas (por instante de
+                // observación). Las demás tablas por antigüedad esperan a la poda normal.
+                val chunkDeleted = db.delete(
+                    TABLE_HISTORY,
+                    "$COLUMN_ID IN (SELECT $COLUMN_ID FROM $TABLE_HISTORY WHERE ${observedBefore()} " +
+                        "ORDER BY ${ObservationTime.orderAscending(COLUMN_OBSERVED_AT_MS, COLUMN_TIMESTAMP, COLUMN_ID)} LIMIT ${guard.maxRows})",
+                    cutoffArgs
+                )
+                db.execSQL("DELETE FROM ${SchemaV22.TABLE_EVALUATIONS} WHERE history_id NOT IN (SELECT $COLUMN_ID FROM $TABLE_HISTORY)")
+                db.setTransactionSuccessful()
+                return MaintenanceReport.Prune.Partial(chunkDeleted, guard.due, guard.total)
             }
             val historyDeleted = db.delete(TABLE_HISTORY, observedBefore(), cutoffArgs)
             db.delete(TABLE_INCIDENTS, updatedBefore, cutoffArgs)
@@ -2047,15 +2093,9 @@ class CellDbHelper(
             // por si un módem inestable genera cambios continuos. 3.0 — Sin catch propio: un fallo
             // aquí revierte la poda entera y llega al mantenimiento como cualquier otro paso.
             db.delete(TABLE_SERVICE_STATE_EVENTS, "ts_ms < ?", arrayOf(cutoff.toString()))
-            db.execSQL(
-                "DELETE FROM $TABLE_SERVICE_STATE_EVENTS WHERE id NOT IN " +
-                    "(SELECT id FROM $TABLE_SERVICE_STATE_EVENTS ORDER BY ts_ms DESC, id DESC LIMIT $MAX_SERVICE_STATE_EVENTS)"
-            )
             // 3.0 — La misma hora que ha validado la guardia, no otra lectura del reloj.
             val siteCutoff = nowMs - 120L * 24 * 60 * 60 * 1000
-            val eventCutoff = nowMs - 14L * 24 * 60 * 60 * 1000
             val hardSiteCutoff = nowMs - 365L * 24 * 60 * 60 * 1000
-            db.delete(TABLE_SITE_EVENTS, "seen_ms < ?", arrayOf(eventCutoff.toString()))
             db.delete(TABLE_SITE_CELLS, "last_seen_ms < ? AND observations < 3", arrayOf(siteCutoff.toString()))
             db.delete(TABLE_SITE_CELLS, "last_seen_ms < ?", arrayOf(hardSiteCutoff.toString()))
             db.delete(TABLE_SITE_DAYS, "day < ?", arrayOf(SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(siteCutoff))))
@@ -2240,15 +2280,20 @@ class CellDbHelper(
             // de la ventana la fila se queda sin coordenadas, que es lo honesto.
             val earliest = fixTimeMs - COORDINATE_BACKFILL_WINDOW_MS
             val latest = fixTimeMs + COORDINATE_BACKFILL_FUTURE_TOLERANCE_MS
+            // 3.2.0 — «La más reciente» se busca entre las filas que no son posteriores al fix. Una
+            // sola fila escrita con el reloj adelantado quedaba como la más reciente de su celda
+            // hasta que pasara ese adelanto: cada fix la elegía, la ventana la rechazaba y ninguna
+            // fila de esa celda volvía a recibir coordenadas (H11, H13 y H16 se quedaban sin datos).
+            val notAfterFix = ObservationTime.untilClause(COLUMN_OBSERVED_AT_MS, COLUMN_TIMESTAMP)
             db.update(
                 TABLE_HISTORY,
                 values,
                 "$COLUMN_ID = (SELECT $COLUMN_ID FROM $TABLE_HISTORY " +
                     "WHERE $COLUMN_CID = ? AND $COLUMN_MNC = ? AND $COLUMN_TAC = ? AND $COLUMN_MCC = ? " +
-                    "AND $COLUMN_RADIO = ? ORDER BY $NEWEST_FIRST LIMIT 1) " +
+                    "AND $COLUMN_RADIO = ? AND $notAfterFix ORDER BY $NEWEST_FIRST LIMIT 1) " +
                     "AND $COLUMN_LAT IS NULL AND $COLUMN_LON IS NULL " +
-                    "AND ${observedSince()} AND ${ObservationTime.untilClause(COLUMN_OBSERVED_AT_MS, COLUMN_TIMESTAMP)}",
-                arrayOf(cellId, mnc, tac, mcc, radio.name, *since(earliest), *since(latest))
+                    "AND ${observedSince()} AND $notAfterFix",
+                arrayOf(cellId, mnc, tac, mcc, radio.name, *since(latest), *since(earliest), *since(latest))
             )
         } catch (_: Exception) {
             0

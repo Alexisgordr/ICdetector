@@ -329,6 +329,10 @@ class MiniICService : Service() {
     private val powerTrend = com.alexisgordr.icdetector.core.PowerTrend()
     /** 3.2.0 (#51) — ¿Está asentada la identidad RF de la lectura? Ver RfSettleGate. */
     private val rfSettleGate = com.alexisgordr.icdetector.core.RfSettleGate()
+    /** 3.2.0 (#52) — Movimiento del teléfono para H17 según el desplazamiento en 15 min. Ver DisplacementMotion. */
+    private val displacementMotion = com.alexisgordr.icdetector.core.DisplacementMotion()
+    /** 3.2.0 (#55) — Episodio de Stable-Site abierto sin fix preciso, a la espera de uno. Ver StableSiteLateStart. */
+    private val stableSiteLateStart = com.alexisgordr.icdetector.core.StableSiteLateStart()
     /** Última línea de «lectura sin asentar» escrita en el terminal (una por espera, no por lectura). */
     private var lastUnsettledLog: String? = null
     // 3.0 (corte de campaña) — Cambios de servidora para H10, registrados al recibir cada lectura (ver CellChangeHistory).
@@ -804,6 +808,8 @@ class MiniICService : Service() {
         securityAlerts.resetAlarmEpisode()
         cellChanges.clear()
         cellChurn.reset()
+        displacementMotion.reset()
+        stableSiteLateStart.reset()
         lastChurnLog = null
         // 3.2.0 (#51) — Y la espera de una lectura asentada, que comparaba con lecturas ya borradas.
         rfSettleGate.reset()
@@ -1286,7 +1292,8 @@ class MiniICService : Service() {
                     ?.let { deliveredAtElapsedMs - it / 1_000_000L }
                 // 3.1.0 (H17, en sombra) — Churn de 15 min (observado al recibir la entrega): se guarda
                 // en la fila y se anota en el terminal; no se evalúa ni puntúa (CellChurn).
-                val churn = cellChurn.snapshot(deliveredAtElapsedMs, currentLocation?.takeIf { it.hasSpeed() }?.speed, deliveryFixAgeMs)
+                // 3.2.0 (#52) — El movimiento sale del desplazamiento en esos 15 min, no de la velocidad del último fix.
+                val churn = cellChurn.snapshot(deliveredAtElapsedMs, displacementMotion.classify(deliveredAtElapsedMs))
                 if (activeRaw != null) {
                     val churnLog = "15 min: ${churn.distinctCells15m} celdas distintas, ${churn.changes15m} cambios; movimiento ${churn.motion.name} (sin evaluar)"
                     if (churnLog != lastChurnLog) {
@@ -1341,7 +1348,7 @@ class MiniICService : Service() {
                 // que solo corre con un ciclo publicado.
                 if (activeRaw != null && activeRaw.cellId != "N/A") {
                     val episodeObservation = dbHelper.observeStableSiteEpisodeStart(activeRaw.identityKey, stableSitePreviousIdentity)
-                    recordStableSiteEpisodeStart(episodeObservation, stableSiteCandidate)
+                    recordStableSiteEpisodeStart(episodeObservation, stableSiteCandidate, currentLocation?.toObservedFix(), deliveredAtElapsedMs)
                 }
                 val stableSiteDecision = if (activeRaw != null && activeRaw.cellId != "N/A") {
                     dbHelper.applyStableSiteDecision(stableSiteCandidate, activeRaw, siteKeys)
@@ -1374,7 +1381,11 @@ class MiniICService : Service() {
                 if (activeRaw != null && activeRaw.cellId != "N/A") {
                     // La radio forma parte de la identidad: un CID numéricamente igual en LTE y
                     // NR no puede compartir coordenada, reputación, fingerprint ni estabilidad.
-                    val rfSig = activeRaw.identityKey
+                    // 3.2.0 — Y el par PCI/canal de la lectura: la evidencia de confianza local calcula su
+                    // candidata a reconfiguración para ESE par (getLocalCellTrustEvidence). Con la clave
+                    // solo por identidad, una lectura con otro par se juzgaba hasta 60 s con la candidata
+                    // de la lectura anterior, y una reconfiguración ya aceptada podía salir como CHANGED.
+                    val rfSig = activeRaw.identityKey + "|" + activeRaw.pci + "|" + activeRaw.arfcn
                     val nowRf = System.currentTimeMillis()
                     rfStability = if (rfSig == cachedRfSignature && (nowRf - cachedRfTimestamp) < CELL_CACHE_TTL) {
                         // v2.10.9 — La huella RSRQ/SINR se acota a la posición actual, pero esta
@@ -1889,12 +1900,17 @@ class MiniICService : Service() {
     @android.annotation.SuppressLint("ApplySharedPref")
     private fun recordStableSiteEpisodeStart(
         observation: com.alexisgordr.icdetector.core.StableSiteEpisodeObservation,
-        siteAtStart: com.alexisgordr.icdetector.core.StableSiteDecision
+        siteAtStart: com.alexisgordr.icdetector.core.StableSiteDecision,
+        fix: com.alexisgordr.icdetector.core.ObservedFix?,
+        nowElapsedMs: Long
     ) {
         val notices = com.alexisgordr.icdetector.core.StableSiteNotices
         val prefs = getSharedPreferences(com.alexisgordr.icdetector.backup.BackupSettings.PREFS_FILE, MODE_PRIVATE)
         val pending = prefs.getString(notices.PREF_PENDING_EPISODE, null)
-        val next = notices.pendingAfterObservation(pending, observation, siteAtStart)
+        // 3.2.0 (#55) — Un episodio que empezó sin fix preciso queda pendiente si poco después un fix
+        // preciso confirma el mismo sitio maduro (StableSiteLateStart).
+        val lateStart = stableSiteLateStart.onObservation(observation, siteAtStart, fix, nowElapsedMs)
+        val next = lateStart ?: notices.pendingAfterObservation(pending, observation, siteAtStart)
         if (next == pending) return
         prefs.edit(commit = true) { if (next == null) remove(notices.PREF_PENDING_EPISODE) else putString(notices.PREF_PENDING_EPISODE, next) }
     }
@@ -2074,6 +2090,11 @@ class MiniICService : Service() {
     )
 
     private fun observeMotionFix(location: Location) {
+        // 3.2.0 (#52) — El mismo fix alimenta el movimiento de H17 (ventana de 15 min, precisión de 100 m o mejor).
+        displacementMotion.observe(
+            location.latitude, location.longitude, location.elapsedRealtimeNanos / 1_000_000L,
+            if (location.hasAccuracy()) location.accuracy else null
+        )
         // 3.0 — Orden, frescura y duración con el reloj monotónico del fix (elapsedRealtimeNanos),
         // comparado con SystemClock.elapsedRealtime. location.time (hora del GPS/civil) ya no entra.
         stableSiteMotion.observe(

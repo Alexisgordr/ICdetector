@@ -137,7 +137,11 @@ internal class ObservationPersistenceController(
         if (!isRecordable(cell)) return
         val now = context.observedAtMs
         val interval = if (screenOn) SCREEN_ON_INTERVAL_MS else SCREEN_OFF_INTERVAL_MS
-        if (now - lastPeriodicWrite < interval) return
+        // 3.2.0 — Si la hora de pared retrocede (corrección manual, o tras un reloj adelantado), la
+        // diferencia sale negativa: antes no se escribía ninguna fila periódica hasta que el reloj
+        // volviera a alcanzar la hora anterior. Una diferencia negativa cuenta como intervalo cumplido.
+        val sinceLast = now - lastPeriodicWrite
+        if (sinceLast in 0 until interval) return
         lastPeriodicWrite = now
 
         val pending = pending(cell, com.alexisgordr.icdetector.models.StoredReasons.forRow(cell.suspiciousReason, cell.dataQualityReason), context)
