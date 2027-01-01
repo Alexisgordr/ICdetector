@@ -93,9 +93,72 @@ class MonitoringStopTest {
     }
 
     @Test fun `tapping the notification resumes only with the first run answered`() {
-        assertTrue(BootStart.resumeOnOpen(hasResumeExtra = true, firstRunPending = false))
-        assertFalse(BootStart.resumeOnOpen(hasResumeExtra = true, firstRunPending = true))
-        assertFalse("una apertura normal no es la notificación", BootStart.resumeOnOpen(hasResumeExtra = false, firstRunPending = false))
+        val token = "0123456789abcdef0123456789abcdef"
+        assertTrue(BootStart.resumeOnOpen(hasResumeExtra = true, firstRunPending = false, presentedToken = token, storedToken = token))
+        assertFalse(BootStart.resumeOnOpen(hasResumeExtra = true, firstRunPending = true, presentedToken = token, storedToken = token))
+        assertFalse("una apertura normal no es la notificación", BootStart.resumeOnOpen(hasResumeExtra = false, firstRunPending = false, presentedToken = token, storedToken = token))
+    }
+
+    @Test fun `the resume extra from another app does nothing - it cannot know the one-time token`() {
+        // 3.2.1 (#68, point 10) — The extra can come from any app. A pending notice is not proof
+        // that the user touched it; the token inside the notice's PendingIntent is.
+        val stored = "0123456789abcdef0123456789abcdef"
+        fun open(presented: String?, saved: String? = stored) =
+            BootStart.resumeOnOpen(hasResumeExtra = true, firstRunPending = false, presentedToken = presented, storedToken = saved)
+        assertTrue(open(stored))
+        assertFalse("the extra alone, with a notice pending", open(null))
+        assertFalse("a guess", open("ffffffffffffffffffffffffffffffff"))
+        assertFalse("an empty token", open(""))
+        assertFalse("a prefix of the real one", open(stored.take(16)))
+        assertFalse("no notice pending: nothing stored", open(stored, saved = null))
+        assertFalse("nothing stored and nothing presented are not 'equal'", open(null, saved = null))
+        assertFalse("a stored value that is not a full token never matches", open("", saved = ""))
+        assertFalse(open("abc", saved = "abc"))
+        assertFalse("first run still pending", BootStart.resumeOnOpen(true, firstRunPending = true, presentedToken = stored, storedToken = stored))
+    }
+
+    @Test fun `each notice gets a fresh token of 128 random bits`() {
+        val tokens = (1..200).map { BootStart.newResumeToken() }
+        assertEquals(200, tokens.toSet().size)
+        assertTrue(tokens.all { it.length == 32 && it.all { c -> c in "0123456789abcdef" } })
+        assertTrue(BootStart.resumeTokenMatches(tokens[0], tokens[0]))
+        assertFalse(BootStart.resumeTokenMatches(tokens[0], tokens[1]))
+        // Deterministic source, to pin the format.
+        val fixed = object : java.security.SecureRandom() { override fun nextBytes(b: ByteArray) { for (i in b.indices) b[i] = (i * 17).toByte() } }
+        assertEquals("00112233445566778899aabbccddeeff", BootStart.newResumeToken(fixed))
+    }
+
+    @Test fun `wiring - the token is created with the notice, travels in it, and dies with it`() {
+        val notifications = src("service/ServiceNotificationController.kt")
+        val post = notifications.substringAfter("private fun notifyResume(").substringBefore("\n        }\n")
+        assertTrue(post.contains("BootStart.newResumeToken()"))
+        assertTrue(post.contains("putString(com.alexisgordr.icdetector.core.BootStart.PREF_RESUME_TOKEN, token)"))
+        assertTrue(post.contains("putExtra(com.alexisgordr.icdetector.core.BootStart.EXTRA_RESUME_TOKEN, token)"))
+        assertTrue("the PendingIntent cannot be altered, replaces the earlier one and is spent when sent",
+            post.contains("PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_ONE_SHOT"))
+        assertFalse("an earlier PendingIntent must not be refreshed with the new token", post.contains("FLAG_UPDATE_CURRENT"))
+        assertTrue("explicit target: this app's own activity", post.contains("Intent(context, MainActivity::class.java)"))
+        val cancel = notifications.substringAfter("fun cancelResumeAfterBoot(").substringBefore("\n        }\n")
+        assertTrue(cancel.contains(".remove(com.alexisgordr.icdetector.core.BootStart.PREF_RESUME_TOKEN)"))
+        val resume = src("MainActivity.kt").substringAfter("private fun resumeAfterBootIfAsked(").substringBefore("\n    }\n")
+        assertTrue(resume.contains("getStringExtra(com.alexisgordr.icdetector.core.BootStart.EXTRA_RESUME_TOKEN)"))
+        assertTrue(resume.contains("getString(com.alexisgordr.icdetector.core.BootStart.PREF_RESUME_TOKEN, null)"))
+        assertTrue("used once: the notice and its token are cancelled before resuming",
+            resume.indexOf("cancelResumeAfterBoot(this)") in 1 until resume.indexOf("startAndBindService(explicit = true)"))
+        // A Stop by the user erases it too, from the one place both stop paths go through.
+        val store = src("service/MonitoringControlStore.kt").substringAfter("override fun setStoppedByUser(").substringBefore("\n    }\n")
+        assertTrue(store.contains("if (stopped) ServiceNotificationController.cancelResumeAfterBoot(context)"))
+        assertTrue("the service's stop goes through the store",
+            src("service/MiniICService.kt").substringAfter("fun stopByUser() {").substringBefore("shutdownCollection(")
+                .contains("MonitoringControl.stop(MonitoringControlStore(this))"))
+        assertTrue("and so does the activity's, when it has no service to tell",
+            src("MainActivity.kt").substringAfter("fun stopMonitoring() {").substringBefore("releaseServiceAfterUserStop()")
+                .contains("MonitoringControl.stop(monitoringStore)"))
+        assertTrue(src("core/MonitoringControl.kt").contains("store.setStoppedByUser(true)"))
+        // The token is never written to a log or to the terminal.
+        for (path in listOf("MainActivity.kt", "service/ServiceNotificationController.kt")) {
+            assertFalse(path, Regex("(Log\\.|appendLog\\().*RESUME_TOKEN").containsMatchIn(src(path)))
+        }
     }
 
     @Test fun `a start that Android refuses from the activity is still reported`() {
@@ -136,7 +199,7 @@ class MonitoringStopTest {
         assertTrue(activity.contains("com.alexisgordr.icdetector.core.MonitoringStop.restore("))
         // Tras reiniciar, el monitoreo se reanuda desde la actividad al tocar la notificación.
         val resume = activity.substringAfter("private fun resumeAfterBootIfAsked(").substringBefore("\n    }\n")
-        assertTrue(resume.contains("BootStart.resumeOnOpen(asked, com.alexisgordr.icdetector.backup.FirstRun.isPending(this))"))
+        assertTrue(resume.contains("BootStart.resumeOnOpen(asked, com.alexisgordr.icdetector.backup.FirstRun.isPending(this), presented, stored)"))
         assertTrue(resume.contains("cancelResumeAfterBoot(this)") && resume.contains("startAndBindService(explicit = true)"))
         assertTrue(activity.contains("if (savedInstanceState == null) resumeAfterBootIfAsked(intent)"))
         val screen = src("ui/MainScreen.kt")
