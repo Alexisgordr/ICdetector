@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -153,6 +154,8 @@ fun RadioContextCard(active: CellData, serviceState: ServiceStateSnapshot?) {
 @SuppressLint("LocalContextGetResourceValueCall")
 fun RadioPanel(dbHelper: CellDbHelper, service: MiniICService?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    // 3.2.1 (#69) — Idioma de la interfaz, leído de forma que siga los cambios de configuración.
+    val exportEnglish = LocalConfiguration.current.locales[0].language != "es"
     // 3.1.0 — Recursos que siguen la configuración (idioma) para el plural del aviso.
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -191,7 +194,7 @@ fun RadioPanel(dbHelper: CellDbHelper, service: MiniICService?, modifier: Modifi
                 result.onSuccess { n ->
                     Toast.makeText(context, resources.getQuantityString(R.plurals.radio_export_done, n, n), Toast.LENGTH_LONG).show()
                 }.onFailure { error ->
-                    Toast.makeText(context, context.getString(R.string.radio_export_failed, error.message ?: "?"), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, context.getString(R.string.radio_export_failed, exportErrorText(error.message, exportEnglish) ?: "?"), Toast.LENGTH_LONG).show()
                 }
             }
         }
