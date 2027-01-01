@@ -2,7 +2,8 @@ package com.alexisgordr.icdetector.storage
 
 /**
  * 3.2.0 — Migration to schema 27. Additive: one column in `history`, and two one-off repairs of
- * rows written by earlier versions. Nothing is deleted.
+ * rows written by earlier versions. No row is deleted. The second repair does clear the
+ * coordinates of a few rows, and that cannot be undone (see its limits below).
  *
  *  - `rf_settled` (#51): 1 = the PCI, channel and power of the row were confirmed by a second equal
  *    reading (or the pair was already known for the cell); 0 = the row is the first reading after a
@@ -32,7 +33,17 @@ package com.alexisgordr.icdetector.storage
  * no time limit on purpose: in the two field alarms the next row with a position came 13 and 39
  * hours later, with the phone on the same cell all the while.
  *
- * Both repairs are idempotent and touch only rows with `rf_settled IS NULL` / with coordinates.
+ * KNOWN LIMITS OF REPAIR 2 (found in review, 3.2.1; pinned by tests, not changed: the migration has
+ * already run on every phone that installed 3.2.0, and changing it now would leave two kinds of
+ * migrated history).
+ *  - It is a judgement, not a proof. "One cell cannot be served at both places" holds in a town and
+ *    not for a large rural cell: a real trip of more than 5.5 km that stayed on a cell known at
+ *    home and left only one or two located rows loses those coordinates. On the author's history
+ *    it cleared 7 positions of 7,748, all of them the bogus fixes it was written for.
+ *  - It is NOT idempotent. Clearing a position changes which rows are next to each other, so a
+ *    second pass can clear more. It runs once, when the column is added, and must stay that way.
+ *
+ * Repair 1 is idempotent (it only touches rows with `rf_settled IS NULL`).
  * No Android dependencies, like [SchemaV24]; tested with sqlite-jdbc.
  */
 object SchemaV27 {
@@ -122,6 +133,9 @@ object SchemaV27 {
         )
     """.trimIndent()
 
-    /** One-off repairs, after [STATEMENTS]. Run only when the column was just added. */
+    /**
+     * One-off repairs, after [STATEMENTS]. Run only when the column was just added, and only once:
+     * [NULL_ISOLATED_POSITIONS] is not idempotent.
+     */
     val REPAIRS: List<String> = listOf(FLAG_LEGACY_MIXED, NULL_ISOLATED_POSITIONS)
 }
