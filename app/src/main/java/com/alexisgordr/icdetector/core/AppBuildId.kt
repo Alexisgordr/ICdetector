@@ -7,7 +7,9 @@ package com.alexisgordr.icdetector.core
  * Bug found during testing: todas las compilaciones de una beta comparten `versionName` y
  * `versionCode`, así que las filas grabadas con builds distintas (antes y después de un cambio de
  * reglas o del GPS) no se podían separar. El commit lo pone Gradle al compilar (`BUILD_COMMIT`):
- *  - desde el repositorio: el commit corto, con `-dirty` si había cambios sin commitear;
+ *  - desde el repositorio: el commit corto (hasta la 3.2.0, con `-dirty` si el árbol tenía cambios;
+ *    desde la 3.2.1 ya no: F-Droid borra un fichero del wrapper antes de compilar y su APK salía
+ *    marcado sin tener cambios en el código; la forma antigua se sigue aceptando al leer);
  *  - desde un ZIP hecho con `git archive`: el commit del fichero `BUILD_COMMIT` (export-subst);
  *  - si no hay forma de saberlo: `nogit`.
  * Lo que va detrás del `+` es metadato de compilación: no cambia la versión ni su orden.
