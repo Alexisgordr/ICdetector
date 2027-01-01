@@ -4,7 +4,7 @@
 >
 > | | |
 > |---|---|
-> | **Current stage** | **3.2.0** (version code 49, database schema 27), from GitHub Releases or F-Droid |
+> | **Current stage** | **3.2.0 and 3.2.1** (version codes 49 and 50, database schema 27), from GitHub Releases or F-Droid |
 > | **Starting it** | Install 3.2.0 over any 3.1.x. No reinstall: the history is kept and migrated in place, and each row records the version that observed it (`AppVersion`) |
 > | **What separates the stages** | 3.2.0 changes the score, H3, H11, H13, H14, H15, the motion of H17 and the stored positions ([below](#dataset-cuts-during-the-campaign)). Rows up to 3.1.8 and rows from 3.2.0 on are two stages |
 > | **Duration** | Approximately three months per stage |
@@ -16,6 +16,12 @@
 > counted two rules for one physical fact (#44). Fixing them changes how most rules and the score are
 > evaluated, so the data is cut once, cleanly, instead of rule by rule. The freeze described below
 > applies again from 3.2.0.
+>
+> **3.2.1 continues that stage.** It fixes defects that do not touch the evaluation and adds two
+> signals *under test*: they are computed and can be recorded, but they do not score, do not alarm
+> and do not change what a row stores. The rules, the score and the temporal phases are those of
+> 3.2.0, so rows of 3.2.0 and 3.2.1 are comparable. The freeze is about the methodology that
+> produces the data, and that has not moved.
 
 ICdetection is in a **three-month field-collection and stabilization period**. The priority is no
 longer adding features, heuristics, screens or new detection ideas. It is to **leave the methodology
