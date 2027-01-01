@@ -32,7 +32,8 @@ class MonitoringNotificationText(private val minIntervalMs: Long = 2_000L) {
         nowMs: Long
     ): String? {
         val last = lastShownAtMs
-        if (!force && last != null && nowMs - last < minIntervalMs) return null
+        // 3.2.1 (#68) — Throttle.due: a clock set back no longer holds the text until it catches up.
+        if (!force && !Throttle.due(nowMs, last, minIntervalMs)) return null
         lastShownAtMs = nowMs
         return if (analysisUnavailable && kind != TextKind.NO_SIGNAL) unavailableText else requested
     }
