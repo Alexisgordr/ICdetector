@@ -22,6 +22,14 @@ internal fun localizeTerminalLine(line: String): String {
  * Until 3.1.8 the English interface always showed the generic label there, so the reason of a
  * sub-threshold observation was visible only in Spanish.
  */
+/**
+ * 3.2.1 (#69) — The text of a failed export, as shown to the user. The exceptions carry Spanish
+ * messages whatever the language; with the interface in English they go through the table.
+ * A message the table does not know (one from Android itself) is shown as it came.
+ */
+internal fun exportErrorText(message: String?, english: Boolean): String? =
+    if (english && message != null) localizeTerminalLine(message) else message
+
 internal fun englishOrFallback(text: String, fallback: String): String {
     if (text.isBlank()) return text
     val english = localizeTerminalLine(text)
@@ -254,6 +262,16 @@ private val replacements = linkedMapOf(
     "sin registrar nada desde la última escritura" to "nothing recorded since the last write",
     "Revisa si el servicio se detuvo" to "Check whether the service stopped",
     "reinicio del móvil" to "phone restart",
+    // 3.2.1 (#69) — La «o» suelta quedaba en castellano: "(phone restart, OTA o empty battery)".
+    "OTA o batería agotada" to "OTA or empty battery",
+    // 3.2.1 (#69) — Errores de export (ExportUtils, ForensicExporter, TopologyExporter, GeometryExporter).
+    "El destino no permitió abrir el archivo" to "The destination did not allow the file to be opened",
+    "No se pudo abrir el destino del caso forense" to "The destination of the forensic case could not be opened",
+    "No se pudo abrir el destino de la topología" to "The destination of the topology could not be opened",
+    "No se pudo abrir el destino de Geometry" to "The destination of Geometry could not be opened",
+    "Export incompleto: la base de datos declara " to "Incomplete export: the database declares ",
+    " filas y se escribieron " to " rows and the export wrote ",
+    ". No se da por bueno un export parcial." to ". A partial export is not accepted.",
     "batería agotada" to "empty battery",
     "no se están guardando datos" to "data is not being saved",
     "ya consta en" to "already appears in",
@@ -384,6 +402,14 @@ private val replacements = linkedMapOf(
     " celdas distintas, " to " distinct cells, ",
     " cambios; movimiento " to " changes; motion ",
     " (sin evaluar)" to " (not evaluated)",
+    // 3.2.1 — Identidad en sombra (IdentityConsistencyShadow): misma celda con otro TAC o con otro ancho de banda.
+    "[IDENTIDAD sombra]" to "[IDENTITY shadow]",
+    "misma celda con otro TAC: ahora " to "same cell under another TAC: now ",
+    "celda conocida con otro ancho de banda: ahora " to "known cell at another bandwidth: now ",
+    " MHz, habitual " to " MHz, usual ",
+    ", habitual " to ", usual ",
+    " [lectura sin asentar]" to " [unsettled reading]",
+    " (en sombra, no puntúa)" to " (shadow, not scored)",
     // 3.1.0 — H12 retirada (DiagnosticEngine.H12_RETIRED_EXPLANATION, HeuristicReport.H12_RETIRED_TEXT).
     "regla retirada en 3.1.0 (la correlación de latencia necesitaba conexión a Internet)" to "rule retired in 3.1.0 (the latency correlation needed an Internet connection)",
     "regla retirada en 3.1.0" to "rule retired in 3.1.0",
