@@ -127,11 +127,11 @@ class StableSiteTest {
     }
 
     @Test fun `site key hides coordinates and tolerates ordinary jitter`() {
-        val a = StableSiteKey.candidates(42.82670, -1.64550).first()
-        val b = StableSiteKey.candidates(42.82675, -1.64545).first()
-        assertTrue(StableSiteKey.candidates(42.82670, -1.64550).intersect(StableSiteKey.candidates(42.82675, -1.64545).toSet()).isNotEmpty())
+        val a = StableSiteKey.candidates(42.82670, 3.35450).first()
+        val b = StableSiteKey.candidates(42.82675, 3.35455).first()
+        assertTrue(StableSiteKey.candidates(42.82670, 3.35450).intersect(StableSiteKey.candidates(42.82675, 3.35455).toSet()).isNotEmpty())
         assertFalse(a.contains("42.82670")); assertEquals(20, a.length)
-        assertNotEquals(a, StableSiteKey.candidates(42.83670, -1.64550).first())
+        assertNotEquals(a, StableSiteKey.candidates(42.83670, 3.35450).first())
     }
 
     @Test fun `overlapping site grids survive jitter across a base grid corner`() {
@@ -189,6 +189,6 @@ class StableSiteTest {
         assertEquals(LocalCellTrustState.CHANGED, LocalCellTrustEngine.apply(cell,e,hold).localCellTrust.state)
     }
 
-    private fun fix(t:Long,lat:Double=42.8,accuracy:Float=8f,speed:Float?=0f)=MotionFix(lat,-1.6,t+1,accuracy,speed)
+    private fun fix(t:Long,lat:Double=42.8,accuracy:Float=8f,speed:Float?=0f)=MotionFix(lat,3.4,t+1,accuracy,speed)
     private fun evidence(state:StableSiteFeatureState,currentDays:Int,previousDays:Int,motion:MotionState)=StableSiteEvidence("site",state,7,3,3,currentDays,0,false,previousDays,MotionEvidence(motion,130,8f,3f))
 }
