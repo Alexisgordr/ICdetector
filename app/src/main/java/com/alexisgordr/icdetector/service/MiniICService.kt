@@ -229,7 +229,8 @@ class MiniICService : Service() {
     private val _noCellsCause = MutableStateFlow<com.alexisgordr.icdetector.core.NoCellsCause.Cause?>(null)
     val noCellsCause: StateFlow<com.alexisgordr.icdetector.core.NoCellsCause.Cause?> = _noCellsCause
     
-    private var lastGpsTriggerTime = 0L
+    /** 3.2.1 (#68) — Reloj monotónico (elapsedRealtime); null = nunca o reintentar. Ver Throttle. */
+    private var lastGpsTriggerTime: Long? = null
 
     // v2.1: la confirmación temporal vive en core/TemporalConfidence para poder testearla de
     // extremo a extremo (ver ScenarioTest). El servicio solo la usa.
@@ -335,6 +336,13 @@ class MiniICService : Service() {
     private val stableSiteLateStart = com.alexisgordr.icdetector.core.StableSiteLateStart()
     /** Última línea de «lectura sin asentar» escrita en el terminal (una por espera, no por lectura). */
     private var lastUnsettledLog: String? = null
+    /** 3.2.1 (sombra) — Misma celda con otro TAC o con otro ancho de banda. Solo escribe en el terminal. */
+    private val identityShadow = com.alexisgordr.icdetector.core.IdentityConsistencyShadow()
+    /**
+     * 3.2.1 — Una señal en pruebas ha pedido caso forense de observación y aún no se ha entregado al
+     * grabador. Se entrega en el siguiente ciclo que se publica (el que la vio puede descartarse).
+     */
+    private val identityCasePending = com.alexisgordr.icdetector.core.PendingObservationCase()
     // 3.0 (corte de campaña) — Cambios de servidora para H10, registrados al recibir cada lectura (ver CellChangeHistory).
     private val cellChanges = com.alexisgordr.icdetector.core.CellChangeHistory(ThreatAnalyzer.PING_PONG_WINDOW_MS)
     // 3.1.0 — H17 en sombra: churn de 15 min (ver CellChurn). Reloj monotónico de la entrega.
@@ -816,6 +824,8 @@ class MiniICService : Service() {
         rfSettleGate.reset()
         powerTrend.clear()
         lastUnsettledLog = null
+        identityShadow.reset()
+        identityCasePending.clear()
     }
 
     private fun registerScreenReceiver() {
@@ -966,6 +976,8 @@ class MiniICService : Service() {
         if (shutDown) return
         shutDown = true
         isServiceRunning = false
+        // 3.2.1 — Una petición de caso forense pendiente no sobrevive a una parada.
+        identityCasePending.clear()
         try {
             getSharedPreferences(LocaleController.PREFS, MODE_PRIVATE)
                 .unregisterOnSharedPreferenceChangeListener(languageListener)
@@ -1465,6 +1477,56 @@ class MiniICService : Service() {
                 if (unsettledLog != null && unsettledLog != lastUnsettledLog) appendLog("[RADIO]", unsettledLog)
                 lastUnsettledLog = unsettledLog
 
+                // 3.2.1 (sombra) — ¿La misma celda bajo otro TAC, o una celda conocida con otro ancho
+                // de banda? (CellTacConsistency, CellBandwidthConsistency). Solo se anota en el
+                // terminal: no entra en ThreatAnalyzer, score, alarmas, filas ni casos forenses, y no
+                // guarda nada (se recalcula desde el historial). El historial solo se lee cuando
+                // cambia la lectura. Un fallo aquí no puede tumbar el análisis del ciclo.
+                if (activeRaw != null && activeRaw.cellId != "N/A") {
+                    try {
+                        identityShadow.observe(
+                            com.alexisgordr.icdetector.core.IdentityConsistencyShadow.Reading(
+                                mcc = activeRaw.mcc, mnc = activeRaw.mnc, tac = activeRaw.tac, cellId = activeRaw.cellId,
+                                radio = activeRaw.radioTech,
+                                channel = com.alexisgordr.icdetector.core.RadioChannels.channelOrNull(activeRaw.radioTech, activeRaw.arfcn),
+                                bandwidthKhz = activeRaw.bandwidthKhz,
+                                // Una espera que caducó deja evaluar al motor, pero no confirma el radio:
+                                // para las señales en pruebas esa lectura sigue sin asentar.
+                                rfSettled = rfSettle?.let { it.settled && !it.expired } ?: true
+                            ),
+                            tacHistory = {
+                                dbHelper.getTacSightings(activeRaw.cellId, activeRaw.mnc, activeRaw.mcc, activeRaw.radioTech.name)
+                            },
+                            bandwidthHistory = { channel ->
+                                dbHelper.getBandwidthSightings(
+                                    activeRaw.cellId, activeRaw.mnc, activeRaw.tac, activeRaw.mcc, activeRaw.radioTech.name, channel
+                                )
+                            },
+                            // Hora de ESTA lectura: va en la evidencia, que puede guardarse en un ciclo posterior.
+                            nowWallMs = System.currentTimeMillis(),
+                            nowElapsedMs = SystemClock.elapsedRealtime()
+                        ).also { shadowOutcome ->
+                            val lines = shadowOutcome.newLines
+                            lines.forEach { appendLog(com.alexisgordr.icdetector.core.IdentityConsistencyShadow.LOG_TAG, it) }
+                            // Aviso opcional, silencioso y apagado por defecto (Ajustes → Avisar de señales en pruebas).
+                            val noticesEnabled = getSharedPreferences(com.alexisgordr.icdetector.backup.BackupSettings.PREFS_FILE, MODE_PRIVATE)
+                                .getBoolean(
+                                    com.alexisgordr.icdetector.core.ExperimentalNotices.PREF_ENABLED,
+                                    com.alexisgordr.icdetector.core.ExperimentalNotices.DEFAULT_ENABLED
+                                )
+                            com.alexisgordr.icdetector.core.ExperimentalNotices.body(enabled = noticesEnabled, newLines = lines)
+                                ?.let { ServiceNotificationController.notifyExperimentalSignal(this@MiniICService, it) }
+                            // Y caso forense de observación (ICD-OBS), con el mismo ajuste: lo abre el grabador.
+                            if (com.alexisgordr.icdetector.core.ExperimentalNotices.opensCase(noticesEnabled, lines)) {
+                                identityCasePending.offer(shadowOutcome.newEvidence, SystemClock.elapsedRealtime())
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    }
+                }
+
                 if (canQuery) {
                     // 3.2.0 (#51) — La línea base de potencia es por portadora: el canal entra en la clave
                     // de la caché, o una lectura en otra portadora usaría durante 60 s la de la anterior.
@@ -1647,9 +1709,23 @@ class MiniICService : Service() {
                         // Always feed the RF contradiction tracker. A real contradiction has
                         // priority over contextual novelty and must not go blind during a hold.
                         val liveTrustContradiction = trustContradictionTransitions.observe(active)
-                        val trustContradictionTransition = if (
-                            stableSiteDecision.enforced && liveTrustContradiction == TrustContradictionSignal.NONE
-                        ) TrustContradictionSignal.SITE_NOVELTY else liveTrustContradiction
+                        // 3.2.1 — Y, si no hay ninguna de las dos, una señal en pruebas pendiente
+                        // (ObservationCaseSignal). Se consume aquí: una petición, un ciclo.
+                        // El ajuste se vuelve a preguntar aquí: apagado entretanto, la petición se descarta.
+                        val identityCaseEvidence = identityCasePending.take(
+                            SystemClock.elapsedRealtime(),
+                            settingEnabled = getSharedPreferences(com.alexisgordr.icdetector.backup.BackupSettings.PREFS_FILE, MODE_PRIVATE)
+                                .getBoolean(
+                                    com.alexisgordr.icdetector.core.ExperimentalNotices.PREF_ENABLED,
+                                    com.alexisgordr.icdetector.core.ExperimentalNotices.DEFAULT_ENABLED
+                                )
+                        )
+                        val identityCaseRequested = identityCaseEvidence != null
+                        val trustContradictionTransition = com.alexisgordr.icdetector.forensics.ObservationCaseSignal.choose(
+                            liveTrustContradiction = liveTrustContradiction,
+                            stableSiteEnforced = stableSiteDecision.enforced,
+                            identityShadowPending = identityCaseRequested
+                        )
                         // Identidad completa de la servidora: incidentes y caja negra.
                         val cacheKey = active.identityKey
 
@@ -1798,7 +1874,9 @@ class MiniICService : Service() {
                                     neighbors = nonServingContext,
                                     location = currentLocation,
                                     logs = liveLogs.value,
-                                    trustContradictionTransition = trustContradictionTransition
+                                    trustContradictionTransition = trustContradictionTransition,
+                                    // Solo cuando la señal de este ciclo es la de pruebas (ObservationCaseSignal).
+                                    identityEvidence = identityCaseEvidence.orEmpty()
                                 )
                             }
 
@@ -2167,8 +2245,10 @@ class MiniICService : Service() {
 
 
     private fun onGpsAvailable() {
-        val now = System.currentTimeMillis()
-        if (now - lastGpsTriggerTime < 60000L) return
+        // 3.2.1 (#68) — Reloj monotónico: con la hora del teléfono atrasada, el relleno de coordenadas
+        // se saltaba hasta que el reloj alcanzaba la marca anterior.
+        val now = SystemClock.elapsedRealtime()
+        if (!com.alexisgordr.icdetector.core.Throttle.due(now, lastGpsTriggerTime, 60000L)) return
 
         // Solo comprobamos que HAY alguna celda activa; la celda concreta se recaptura DESPUÉS del
         // delay (puede haber handover en esos 3 s).
@@ -2181,7 +2261,7 @@ class MiniICService : Service() {
             val loc = getCurrentLocation()
             if (loc == null) {
                 appendLog("[GPS]", "GPS inestable tras espera, reintentando más tarde")
-                lastGpsTriggerTime = 0L
+                lastGpsTriggerTime = null
                 return@launch
             }
 
