@@ -310,6 +310,8 @@ fun HistoryPanel(
             }
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val context = LocalContext.current
+                // 3.2.1 (#69) — Idioma de la interfaz, leído de forma que siga los cambios de configuración.
+                val exportEnglish = LocalConfiguration.current.locales[0].language != "es"
                 // 3.1.0 — Recursos que siguen la configuración (idioma) para el plural del aviso.
                 val resources = LocalResources.current
                 val exportLauncher = rememberLauncherForActivityResult(
@@ -336,7 +338,7 @@ fun HistoryPanel(
                                         context,
                                         context.getString(
                                             R.string.export_failed_format,
-                                            error.message ?: context.getString(R.string.unknown_error)
+                                            exportErrorText(error.message, exportEnglish) ?: context.getString(R.string.unknown_error)
                                         ),
                                         Toast.LENGTH_SHORT
                                     ).show()
@@ -505,7 +507,13 @@ private fun AntennaDetailAccordions(
         val notEvaluated = when (val n = RowProvenance.notEvaluated(latest.notEvaluatedHeuristics)) {
             RowProvenance.NotEvaluated.Unknown -> stringResource(R.string.antenna_not_evaluated_unknown)
             RowProvenance.NotEvaluated.None -> stringResource(R.string.antenna_not_evaluated_none)
-            is RowProvenance.NotEvaluated.Rules -> stringResource(R.string.antenna_not_evaluated_rules, n.ids.joinToString(", "))
+            // 3.2.1 (#69) — Los códigos se guardan en castellano; con la interfaz en inglés se muestran en inglés.
+            is RowProvenance.NotEvaluated.Rules -> stringResource(
+                R.string.antenna_not_evaluated_rules,
+                com.alexisgordr.icdetector.core.AbstentionCodeEnglish.display(
+                    n.ids, english = LocalConfiguration.current.locales[0].language != "es"
+                ).joinToString(", ")
+            )
         }
         val notStored = stringResource(R.string.antenna_not_stored)
         DetailText(notEvaluated + "\n" + stringResource(R.string.antenna_row_origin, latest.locationMode ?: notStored, latest.appVersion ?: notStored))
@@ -534,6 +542,8 @@ private fun TopologyPanel(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    // 3.2.1 (#69) — Idioma de la interfaz, leído de forma que siga los cambios de configuración.
+    val exportEnglish = LocalConfiguration.current.locales[0].language != "es"
     val scope = rememberCoroutineScope()
     var confirmExport by remember { mutableStateOf(false) }
     var exportMessage by remember { mutableStateOf<String?>(null) }
@@ -547,14 +557,14 @@ private fun TopologyPanel(
                 ExportUtils.cleaningUp(context, uri) { TopologyExporter.export(context, dbHelper.getAllCellTransitions(), uri) }
             }
             exportMessage = if (result.isSuccess) context.getString(R.string.topology_exported) else
-                context.getString(R.string.export_error_format, result.exceptionOrNull()?.message.toString())
+                context.getString(R.string.export_error_format, exportErrorText(result.exceptionOrNull()?.message, exportEnglish).toString())
         }
     }
     val stableSiteExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if(uri!=null) scope.launch {
             exportMessage=context.getString(R.string.stable_site_exporting)
             val result=withContext(Dispatchers.IO){ExportUtils.cleaningUp(context,uri){StableSiteExporter.export(context,dbHelper,uri)}}
-            exportMessage=if(result.isSuccess)context.getString(R.string.stable_site_exported) else context.getString(R.string.export_error_format, result.exceptionOrNull()?.message.toString())
+            exportMessage=if(result.isSuccess)context.getString(R.string.stable_site_exported) else context.getString(R.string.export_error_format, exportErrorText(result.exceptionOrNull()?.message, exportEnglish).toString())
         }
     }
     if (confirmExport) AlertDialog(
@@ -875,6 +885,8 @@ private fun ForensicCaseList(
     onDeleted: (Long) -> Unit
 ) {
     val context = LocalContext.current
+    // 3.2.1 (#69) — Idioma de la interfaz, leído de forma que siga los cambios de configuración.
+    val exportEnglish = LocalConfiguration.current.locales[0].language != "es"
     val scope = rememberCoroutineScope()
     // 3.2.0 (#63) — The id, saveable: the case object did not survive a recreation and the export
     // then did nothing with the file already created.
@@ -896,7 +908,7 @@ private fun ForensicCaseList(
             }
             exportMessage = context.getString(R.string.forensic_exporting_format, selected.caseCode)
             val result = withContext(Dispatchers.IO) { ExportUtils.cleaningUp(context, uri) { ForensicExporter.export(context, dbHelper, selected, uri) } }
-            exportMessage = if (result.isSuccess) context.getString(R.string.forensic_exported) else context.getString(R.string.export_error_format, result.exceptionOrNull()?.message.toString())
+            exportMessage = if (result.isSuccess) context.getString(R.string.forensic_exported) else context.getString(R.string.export_error_format, exportErrorText(result.exceptionOrNull()?.message, exportEnglish).toString())
         }
     }
     if (confirmExport) AlertDialog(
