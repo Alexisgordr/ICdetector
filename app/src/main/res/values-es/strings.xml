@@ -624,6 +624,10 @@
     <string name="monitoring_user_stopped_body">Lo has detenido tú. No se registra nada ni saltará ninguna alerta hasta que lo reanudes.</string>
     <string name="resume_after_update_title">La app se ha actualizado</string>
     <string name="resume_after_update_body">Toca para reanudar el monitoreo.</string>
+    <!-- 3.2.1 — Señales en pruebas (ExperimentalNotices) -->
+    <string name="experimental_notices_title">Avisar de señales en pruebas</string>
+    <string name="experimental_notices_description">Apagado por defecto. Vale para todas las señales que aún están en pruebas. Hoy son dos: la misma celda con otro TAC, y una celda conocida con un ancho de banda que nunca ha usado (cualquiera). Cuando una ve algo: notificación silenciosa y caso forense de observación con los 60 s de antes y de después. No están validadas, no cambian la puntuación y pueden equivocarse. Las alarmas de siempre no dependen de esto.</string>
+    <string name="experimental_signal_title">Señal en pruebas (no es una alarma)</string>
     <!-- 3.2.0 (#64) — Por qué no hay celdas -->
     <string name="no_cells_airplane">Modo avión: la radio está apagada</string>
     <string name="no_cells_no_signal">Sin señal</string>
