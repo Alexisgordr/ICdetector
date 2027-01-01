@@ -9,9 +9,9 @@ known limitations and how a release is published. What changed in each release, 
 
 | | Version | Version code | DB schema | Where |
 |---|---|---|---|---|
-| **Stable release** | 3.2.0 | 49 | 27 | GitHub Releases and F-Droid ([docs/3.2.0-progress.md](docs/3.2.0-progress.md)) |
-| **Previous stable release** | 3.1.8 | 48 | 26 | GitHub Releases and F-Droid; 3.2.0 installs over it |
-| **Field campaign** | 3.2.0 | 49 | 27 | A new stage of the data from 3.2.0 on (`AppVersion`), without a reinstall ([IMPORTANT.md](IMPORTANT.md)) |
+| **Stable release** | 3.2.1 | 50 | 27 | GitHub Releases and F-Droid. Fixes and two signals under test; not a dataset cut ([CHANGELOG.md](CHANGELOG.md#321)) |
+| **Previous stable release** | 3.2.0 | 49 | 27 | GitHub Releases and F-Droid ([docs/3.2.0-progress.md](docs/3.2.0-progress.md)); 3.2.1 installs over it |
+| **Field campaign** | 3.2.0 and 3.2.1 | 49–50 | 27 | The stage that 3.2.0 started (`AppVersion`); 3.2.1 continues it ([IMPORTANT.md](IMPORTANT.md)) |
 | **Previous campaign stage** | 3.1.x | 40–48 | 26 | Day 1 = a full reinstall of 3.1.x; closed by 3.2.0 |
 | **Previous campaign stage** | 3.0.0 | 39 | 25 | Closed by 3.1.0 |
 | **Last v2.10.x release** | v2.10.10 | 38 | 19 | GitHub Releases |
@@ -205,6 +205,26 @@ areas below. Details in [docs/3.2.0-progress.md](docs/3.2.0-progress.md).
   state to regular apps. **H12 (latency)** is retired from 3.1.0 and always `N/A`.
 - **H3 near borders** can fail when your operator's foreign partner is configured as non-roaming and
   no neighbour reports its MCC; see the [MANUAL](MANUAL.md#8-main-heuristic-families).
+- **Updating from 3.1.x clears a few stored positions (from 3.2.0).** The migration to schema 27
+  removes the coordinates of rows that look like the trace of a bogus GPS fix: one or two located
+  rows more than about 5.5 km from the rows before and after, written on a cell known at the place
+  left. It is a judgement, not a proof: a real trip that stayed on one large (rural) cell and left
+  only one or two located rows loses those coordinates too, and they cannot be recovered. The rows
+  themselves are kept. To keep the original positions, make a backup in the app before updating
+  from 3.1.x. It runs once; a phone already on schema 27 is not touched again.
+- **The signals under test (from 3.2.1)** are not validated: they have been replayed over one
+  phone's history and never tested against real equipment. They need history of the real cell, and
+  no test on a device covers their notification. What the app sees and does not see of a documented
+  adversary is in [docs/devilray-coverage.md](docs/devilray-coverage.md): none of the variants
+  reproduced on the test bench reaches an alarm.
+- **A settle wait that expired is stored as settled (from 3.2.0).** When the wait for a second equal
+  reading gives up, the row is evaluated on the raw reading and stored with `rf_settled = 1`, so
+  rules that learn from the history can learn from a reading that was never confirmed. From 3.2.1
+  the signals under test do not judge such a reading, but they still read those stored rows. To be
+  fixed with the next dataset cut (#68).
+- **A position fix older than the reference (from 3.2.0)** that lies next to it is accepted and
+  becomes the reference, which can then move back in time. To be fixed with the next dataset cut
+  (#68).
 - **A transmitter that is only strong (from 3.2.0).** A cell much stronger than everything around
   it, with a coherent identity and nothing else wrong, scores 75 and does not alarm: RF dominance is
   one kind of evidence, and an alarm needs two. It is shown in amber with its reasons. From an app
@@ -270,6 +290,26 @@ Run by CI on pull requests to `main`, on `main` and on release tags:
   through the service's own decision chain) and the benign and adversarial scenarios of
   `ScenarioTest`. Both are synthetic.
 - `tools/check_export.py` regression tests, SQL affinity and query-plan checks, `when` exhaustiveness.
+
+## Publishing 3.2.1
+
+State on 2027-01-01: the release build, the JVM unit tests and lint pass on the author's machine;
+the unit tests, lint, the release build and all the instrumented tests pass in CI (pull request
+#71); the signed build is installed over 3.2.0 with its real history, and resuming from the notice
+after a reboot and Stop / Resume were checked by hand.
+
+1. Merge the `ICdetection-v3.2.1` branch into `main` as it is (no squash: each file keeps its own
+   description).
+2. In the author's fork of `fdroiddata`, add the build of version code 50 pointing at that exact
+   commit. F-Droid's pipeline builds the APK from it.
+3. Take the APK that pipeline built and sign it on the author's machine. The published APK is then
+   the one F-Droid builds, byte for byte, which is what its reproducible-build check compares. The
+   signing key never leaves that machine and no signing script lives in this repository.
+4. Tag `v3.2.1`, create the GitHub release and attach the signed APK as `ICdetection-v3.2.1.apk`
+   (the name F-Droid expects). The store notes are in `fastlane/metadata/android/*/changelogs/50.txt`.
+   The tag is the step that cannot be undone: F-Droid follows the tags of this repository.
+5. Issues: #68 stays open for its engine findings (points 1 to 5 and 7, and the ones added by the
+   review of 3.2.1); #69 stays open until the `heuristics_en` column; #67 and #70 as they are.
 
 ## Publishing 3.2.0
 
