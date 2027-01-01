@@ -617,6 +617,10 @@
     <string name="monitoring_user_stopped_body">You stopped it. Nothing is being recorded and no alert will be raised until you resume.</string>
     <string name="resume_after_update_title">The app was updated</string>
     <string name="resume_after_update_body">Tap to resume monitoring.</string>
+    <!-- 3.2.1 — Signals under test (ExperimentalNotices) -->
+    <string name="experimental_notices_title">Notify signals under test</string>
+    <string name="experimental_notices_description">Off by default. For every signal that is still under test. Today there are two: the same cell under another TAC, and a known cell at a bandwidth it has never used (any width). When one sees something: a silent notification and an observation forensic case with the 60 s before and after. They are not validated, do not change the score and can be wrong. The usual alarms do not depend on this.</string>
+    <string name="experimental_signal_title">Signal under test (not an alarm)</string>
     <!-- 3.2.0 (#64) — Why there are no cells -->
     <string name="no_cells_airplane">Airplane mode: the radio is off</string>
     <string name="no_cells_no_signal">No signal</string>
