@@ -21,6 +21,20 @@ class TerminalLocalizationCoverageTest {
     )
 
     private val lines = listOf(
+        // 3.2.1 (#69) — La «o» suelta y los errores de export.
+        "⚠ Recolección interrumpida 2h 5min — sin registrar nada desde la última escritura. Revisa si el servicio se detuvo (reinicio del móvil, OTA o batería agotada).",
+        "El destino no permitió abrir el archivo",
+        "No se pudo abrir el destino del caso forense",
+        "No se pudo abrir el destino de la topología",
+        "No se pudo abrir el destino de Geometry",
+        "Export incompleto: la base de datos declara 10 filas y se escribieron 8. No se da por bueno un export parcial.",
+        // 3.2.1 — Identidad en sombra.
+        com.alexisgordr.icdetector.core.IdentityConsistencyShadow.LOG_TAG + " " +
+            com.alexisgordr.icdetector.core.IdentityConsistencyShadow.tacLine("40001", "40000", rfSettled = true),
+        com.alexisgordr.icdetector.core.IdentityConsistencyShadow.LOG_TAG + " " +
+            com.alexisgordr.icdetector.core.IdentityConsistencyShadow.tacLine("40001", "40000", rfSettled = false),
+        com.alexisgordr.icdetector.core.IdentityConsistencyShadow.LOG_TAG + " " +
+            com.alexisgordr.icdetector.core.IdentityConsistencyShadow.bandwidthLine(5_000, 20_000),
         // 3.0 (corte de campaña) — H8, aviso de calidad de dato.
         "[HEUR] 8. Calidad de dato ARFCN: FAILED",
         "Calidad de dato: EARFCN 4G fuera de la tabla 3GPP",
@@ -247,6 +261,24 @@ class TerminalLocalizationCoverageTest {
         assertEquals("Recording resumed: 3 h 05 min without cells (no precise location permission).",
             localizeTerminalLine(com.alexisgordr.icdetector.core.NoCellsLog.resumed(11_100_000L, com.alexisgordr.icdetector.core.NoCellsCause.Cause.NO_PRECISE_LOCATION)))
         assertEquals("System location is on: waiting for cells.", localizeTerminalLine(com.alexisgordr.icdetector.core.NoCellsLog.LOCATION_BACK))
+    }
+
+    @Test fun `the 3_2_1 fixes read as written in english`() {
+        assertTrue(localizeTerminalLine("(reinicio del móvil, OTA o batería agotada)").endsWith("(phone restart, OTA or empty battery)"))
+        assertEquals("Incomplete export: the database declares 10 rows and the export wrote 8. A partial export is not accepted.",
+            exportErrorText("Export incompleto: la base de datos declara 10 filas y se escribieron 8. No se da por bueno un export parcial.", english = true))
+        assertEquals("The destination did not allow the file to be opened", exportErrorText("El destino no permitió abrir el archivo", english = true))
+        assertEquals("in Spanish the message is shown as it is", "El destino no permitió abrir el archivo", exportErrorText("El destino no permitió abrir el archivo", english = false))
+        assertEquals("a message from Android is not touched", "Permission denied", exportErrorText("Permission denied", english = true))
+        assertEquals(null, exportErrorText(null, english = true))
+        // The sentences in the code are the ones in the table.
+        val main = java.io.File("src/main/java/com/alexisgordr/icdetector")
+        fun has(path: String, text: String) = assertTrue("$path: $text", main.resolve(path).readText().contains(text))
+        has("utils/ExportUtils.kt", "El destino no permitió abrir el archivo")
+        has("utils/ExportUtils.kt", "Export incompleto: la base de datos declara \$expected filas y se escribieron \$written. ")
+        has("forensics/ForensicExporter.kt", "No se pudo abrir el destino del caso forense")
+        has("forensics/TopologyExporter.kt", "No se pudo abrir el destino de la topología")
+        has("forensics/GeometryExporter.kt", "No se pudo abrir el destino de Geometry")
     }
 
     @Test fun `long phrases win over the short words they contain`() {
