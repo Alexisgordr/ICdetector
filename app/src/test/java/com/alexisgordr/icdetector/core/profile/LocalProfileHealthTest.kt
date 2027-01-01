@@ -18,6 +18,8 @@ class LocalProfileHealthTest {
         assertTrue(LocalProfileHealth.shouldLog(null, 0))
         assertFalse(LocalProfileHealth.shouldLog(0, LocalProfileHealth.LOG_INTERVAL_MS - 1))
         assertTrue(LocalProfileHealth.shouldLog(0, LocalProfileHealth.LOG_INTERVAL_MS))
+        // 3.2.1 (#68, point 6) — A clock set back one hour: logged at once, not one hour later.
+        assertTrue(LocalProfileHealth.shouldLog(3_600_000L, 10_000L))
     }
 
     @Test fun `hook, bootstrap and writes report failures instead of dropping them`() {
