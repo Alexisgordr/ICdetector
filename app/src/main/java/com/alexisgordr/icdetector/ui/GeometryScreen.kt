@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -115,6 +116,8 @@ fun GeometryScreen(dbHelper: CellDbHelper, modifier: Modifier = Modifier) {
     var graphScale by remember { mutableFloatStateOf(MIN_GRAPH_SCALE) }
     var graphPan by remember { mutableStateOf(Offset.Zero) }
     val context = LocalContext.current
+    // 3.2.1 (#69) — Idioma de la interfaz, leído de forma que siga los cambios de configuración.
+    val exportEnglish = LocalConfiguration.current.locales[0].language != "es"
     val scope = rememberCoroutineScope()
     var confirmExport by remember { mutableStateOf(false) }
     var exportMessage by remember { mutableStateOf<String?>(null) }
@@ -122,7 +125,7 @@ fun GeometryScreen(dbHelper: CellDbHelper, modifier: Modifier = Modifier) {
         if (uri != null) scope.launch {
             exportMessage = context.getString(R.string.geometry_exporting)
             val result = withContext(Dispatchers.IO) { com.alexisgordr.icdetector.utils.ExportUtils.cleaningUp(context, uri) { GeometryExporter.export(context, dbHelper, uri) } }
-            exportMessage = if (result.isSuccess) context.getString(R.string.geometry_exported) else context.getString(R.string.export_error_format, result.exceptionOrNull()?.message.toString())
+            exportMessage = if (result.isSuccess) context.getString(R.string.geometry_exported) else context.getString(R.string.export_error_format, exportErrorText(result.exceptionOrNull()?.message, exportEnglish).toString())
         }
     }
 
@@ -726,7 +729,7 @@ private fun GeometryLine(label: String, value: String) {
     }
 }
 
-/** `214-07-31601-79362070-LTE` → `…79362070`, para que quepa en una línea. */
+/** `214-07-40000-8000001-LTE` → `…8000001`, para que quepa en una línea. */
 private fun shortId(identity: String): String {
     val parts = identity.split('-')
     return if (parts.size >= 5) parts[parts.size - 2] else identity
