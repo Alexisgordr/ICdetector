@@ -30,7 +30,13 @@ enum class TrustContradictionSignal {
     ON_START,
 
     /** Silent stable-site novelty hold; observational and score-neutral. */
-    SITE_NOVELTY
+    SITE_NOVELTY,
+
+    /**
+     * 3.2.1 — A signal under test saw something (IdentityConsistencyShadow) and the user has turned
+     * on "Notify signals under test". Observational and score-neutral, like [SITE_NOVELTY].
+     */
+    IDENTITY_SHADOW
 }
 
 /**
@@ -63,5 +69,23 @@ class TrustContradictionTransitionTracker(private val maxIdentities: Int = 500) 
             null -> TrustContradictionSignal.ON_START
             else -> TrustContradictionSignal.NONE
         }
+    }
+}
+
+/**
+ * 3.2.1 — Which observation signal a published cycle hands to the forensic recorder. One per
+ * cycle, in this order: a live trust contradiction (real RF evidence) first, then the Stable-Site
+ * hold, then a signal under test. None of them reaches the detector.
+ */
+object ObservationCaseSignal {
+    fun choose(
+        liveTrustContradiction: TrustContradictionSignal,
+        stableSiteEnforced: Boolean,
+        identityShadowPending: Boolean
+    ): TrustContradictionSignal = when {
+        liveTrustContradiction != TrustContradictionSignal.NONE -> liveTrustContradiction
+        stableSiteEnforced -> TrustContradictionSignal.SITE_NOVELTY
+        identityShadowPending -> TrustContradictionSignal.IDENTITY_SHADOW
+        else -> TrustContradictionSignal.NONE
     }
 }
