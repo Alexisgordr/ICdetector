@@ -1460,12 +1460,9 @@ class CellDbHelper(
      */
     override fun hasRecentForensicCaseFor(identity: String, sinceWallMs: Long): Boolean {
         return try {
+            // 3.2.1 — Un caso abierto solo por una señal en pruebas no cuenta (ForensicDedupSql).
             readableDatabase.rawQuery(
-                "SELECT 1 FROM $TABLE_FORENSIC_CASES c " +
-                    "WHERE c.cell_identity=? AND " +
-                    ObservationTime.sinceClause("c.${SchemaV20.CASE_CREATED_AT_MS}", "c.created_at") + " " +
-                    "AND EXISTS (SELECT 1 FROM $TABLE_FORENSIC_SAMPLES s WHERE s.case_id=c.id) " +
-                    "LIMIT 1",
+                ForensicDedupSql.recentCase(ObservationTime.sinceClause("c.${SchemaV20.CASE_CREATED_AT_MS}", "c.created_at")),
                 arrayOf(identity, *since(sinceWallMs))
             ).use { it.moveToFirst() }
         } catch (_: Exception) {
@@ -1667,6 +1664,45 @@ class CellDbHelper(
         "id=? AND ended_at IS NOT NULL",
         arrayOf(incidentId.toString())
     ) > 0
+
+    /**
+     * 3.2.1 (shadow) — Under which TACs this Cell ID, MNC, MCC and radio is in the settled history
+     * ([IdentityConsistencySql.TAC_SIGHTINGS]). Read-only; nothing is stored.
+     */
+    internal fun getTacSightings(
+        cellId: String, mnc: String, mcc: String, radio: String
+    ): List<com.alexisgordr.icdetector.core.CellTacConsistency.TacSighting> =
+        readableDatabase.rawQuery(
+            IdentityConsistencySql.TAC_SIGHTINGS, IdentityConsistencySql.tacArgs(cellId, mnc, mcc, radio)
+        ).use { c ->
+            val out = ArrayList<com.alexisgordr.icdetector.core.CellTacConsistency.TacSighting>()
+            while (c.moveToNext()) {
+                out += com.alexisgordr.icdetector.core.CellTacConsistency.TacSighting(
+                    c.getString(0) ?: "", c.getInt(1), c.getInt(2), c.getString(3), c.getString(4)
+                )
+            }
+            out
+        }
+
+    /**
+     * 3.2.1 (shadow) — Which bandwidths this full identity has shown on this channel in the settled
+     * history ([IdentityConsistencySql.BANDWIDTH_SIGHTINGS]). Read-only; nothing is stored.
+     */
+    internal fun getBandwidthSightings(
+        cellId: String, mnc: String, tac: String, mcc: String, radio: String, arfcn: Int
+    ): List<com.alexisgordr.icdetector.core.CellBandwidthConsistency.BandwidthSighting> =
+        readableDatabase.rawQuery(
+            IdentityConsistencySql.BANDWIDTH_SIGHTINGS,
+            IdentityConsistencySql.bandwidthArgs(cellId, mnc, tac, mcc, radio, arfcn)
+        ).use { c ->
+            val out = ArrayList<com.alexisgordr.icdetector.core.CellBandwidthConsistency.BandwidthSighting>()
+            while (c.moveToNext()) {
+                out += com.alexisgordr.icdetector.core.CellBandwidthConsistency.BandwidthSighting(
+                    c.getInt(0), c.getInt(1), c.getInt(2), c.getString(3), c.getString(4)
+                )
+            }
+            out
+        }
 
     /**
      * Crea los índices de la tabla de histórico. Usa CREATE INDEX IF NOT EXISTS, así que es
