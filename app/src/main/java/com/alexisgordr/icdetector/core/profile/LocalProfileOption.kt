@@ -69,5 +69,7 @@ object LocalProfileHealth {
     fun describe(where: String, e: Throwable): String =
         "$where: ${e.javaClass.simpleName}" + (e.message?.take(120)?.let { ": $it" } ?: "")
 
-    fun shouldLog(lastLoggedMs: Long?, nowMs: Long): Boolean = lastLoggedMs == null || nowMs - lastLoggedMs >= LOG_INTERVAL_MS
+    /** 3.2.1 (#68, point 6) — Throttle: with the clock set back it logs at once instead of staying silent. */
+    fun shouldLog(lastLoggedMs: Long?, nowMs: Long): Boolean =
+        com.alexisgordr.icdetector.core.Throttle.due(nowMs, lastLoggedMs, LOG_INTERVAL_MS)
 }
