@@ -315,6 +315,38 @@ internal class ServiceNotificationController(
         /** 3.1.0 (#42) — «El teléfono se ha reiniciado — toca para reanudar el monitoreo». */
         const val RESUME_AFTER_BOOT_NOTIFICATION_ID = 207
 
+        /** 3.2.1 — «Señal en pruebas (no es una alarma)». */
+        const val EXPERIMENTAL_SIGNAL_NOTIFICATION_ID = 208
+
+        /**
+         * 3.2.1 — Aviso opcional de una señal en sombra (ExperimentalNotices; apagado por defecto).
+         * Canal de monitoreo: importancia baja, sin sonido ni vibración. Nunca el canal de alarmas.
+         * [body] llega en castellano, como el terminal; con la interfaz en inglés se traduce aquí.
+         */
+        fun notifyExperimentalSignal(context: Context, body: String) {
+            val localized = LocaleController.localizedContext(context)
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, localized.getString(R.string.channel_monitoring_name), NotificationManager.IMPORTANCE_LOW)
+            )
+            val english = localized.resources.configuration.locales[0].language != "es"
+            val text = if (english) body.lines().joinToString("\n") { com.alexisgordr.icdetector.ui.localizeTerminalLine(it) } else body
+            val openApp = PendingIntent.getActivity(
+                context, 4, Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setContentTitle(localized.getString(R.string.experimental_signal_title))
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setSmallIcon(R.drawable.ic_stat_icdetector)
+                .setContentIntent(openApp)
+                .setAutoCancel(true)
+                .build()
+            // Sin permiso de notificaciones no se muestra: la línea sigue en el terminal.
+            try { manager.notify(EXPERIMENTAL_SIGNAL_NOTIFICATION_ID, notification) } catch (_: SecurityException) {}
+        }
+
         /**
          * 3.1.0 (#42) — Tras reiniciar (BootStart): notificación normal, no persistente, en el canal
          * de monitoreo (importancia baja, sin sonido). Al tocarla se abre la app con
@@ -335,12 +367,19 @@ internal class ServiceNotificationController(
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, localized.getString(R.string.channel_monitoring_name), NotificationManager.IMPORTANCE_LOW)
             )
+            // 3.2.1 (#68) — Token de un solo uso: se guarda en las preferencias privadas y viaja en
+            // el PendingIntent (inmutable; ninguna otra app puede leer sus extras). Ver BootStart.
+            val token = com.alexisgordr.icdetector.core.BootStart.newResumeToken()
+            context.getSharedPreferences(MonitoringStopSink.PREFS_FILE, Context.MODE_PRIVATE).edit()
+                .putString(com.alexisgordr.icdetector.core.BootStart.PREF_RESUME_TOKEN, token).apply()
             val resume = PendingIntent.getActivity(
                 context, 3,
                 Intent(context, MainActivity::class.java)
                     .putExtra(com.alexisgordr.icdetector.core.BootStart.EXTRA_RESUME_AFTER_BOOT, true)
+                    .putExtra(com.alexisgordr.icdetector.core.BootStart.EXTRA_RESUME_TOKEN, token)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                // De un solo uso: el anterior se cancela (no se actualiza) y este se gasta al enviarse.
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_ONE_SHOT
             )
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setContentTitle(localized.getString(title))
@@ -355,6 +394,9 @@ internal class ServiceNotificationController(
         }
 
         fun cancelResumeAfterBoot(context: Context) {
+            // El token muere con el aviso: usado, cancelado o tras un Detener.
+            context.getSharedPreferences(MonitoringStopSink.PREFS_FILE, Context.MODE_PRIVATE).edit()
+                .remove(com.alexisgordr.icdetector.core.BootStart.PREF_RESUME_TOKEN).apply()
             context.getSystemService(NotificationManager::class.java)?.cancel(RESUME_AFTER_BOOT_NOTIFICATION_ID)
         }
 
