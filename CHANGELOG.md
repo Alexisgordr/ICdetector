@@ -4,6 +4,91 @@ Every notable change to ICdetection, newest first. Releases inside the field-col
 fix bugs; a fix that changes how a rule is evaluated is marked as a **dataset cut** for that rule.
 Version numbers follow the app's `versionName`; the Android `versionCode` is given where it matters.
 
+## 3.2.1
+
+Version code 50, database schema 27 (unchanged). Fixes, two signals under test and one new setting.
+It installs over 3.2.0 or any 3.1.x and keeps its data.
+
+**Not a dataset cut.** No rule, score, temporal phase or alarm changes, and no history row is stored
+differently: rows of 3.2.1 belong to the stage that 3.2.0 started. The engine findings of the code
+review ([#68](https://github.com/Alexisgordr/ICdetector/issues/68)) do change how a reading is
+evaluated and are left, on purpose, for the next dataset cut.
+
+### New: signals under test (shadow mode)
+
+Two checks that compare the serving cell with its own history. They do not score and do not alarm.
+
+- **The same cell under another tracking area** (`CellTacConsistency`). The TAC is part of the key
+  of a cell, so a copy of a real cell that changes only the TAC arrived as a cell never seen, with
+  no history for any rule to compare. The check looks across the TAC.
+- **A known LTE cell at another bandwidth** (`CellBandwidthConsistency`): a settled reading whose
+  bandwidth the cell has never used on that channel. No fixed "bad" width; LTE only.
+- A reference needs 10 observations on 2 different days, over settled rows only. A new value stops
+  being reported once it reaches the same bar (a cell the operator really moved or refarmed). A
+  settle wait that expired is not a confirmed reading for these checks.
+- One line in the terminal per visit to the cell: `[IDENTIDAD sombra] …`. Two different cells with
+  the same discrepancy are two signals.
+- Nothing is stored for them: both verdicts can be recomputed from the history, which is how they
+  are reviewed. Replayed over about seventy days of field history, they reported nothing.
+
+### New: Settings → Notify signals under test
+
+Off by default. With it on, a signal under test also gives:
+
+- a silent notification, *Signal under test (not an alarm)*, on the monitoring channel;
+- an observation forensic case (`ICD-OBS-…`, the silent kind Stable-Site and local trust already
+  open): the 60 s before, the 60 s after, at most one per cell of the signal and hour.
+
+The sample that saw the signal stores why in its own field, `identitySignals`: what was seen, the
+usual value, the observations and days behind it, how often the new value had been seen, the cell
+and time of the reading that produced it, and how long after it the sample was stored. The forensic
+export carries it in `identity_signals.json`, present only when a case holds such a signal.
+
+The setting is saved in a backup; a backup without it leaves it off. The score, the alarms and the
+stored rows do not depend on it.
+
+### Fixes
+
+- **Resuming from outside the app (#68).** The activity that receives the "resume" order is
+  exported, as a launcher activity must be, so another app could send it and resume a monitoring
+  the user had stopped. The resume notice now carries a one-time random token, kept in the app's
+  private preferences and in the notice's immutable, one-shot PendingIntent; without it nothing
+  resumes. *Stop* also cancels a pending resume notice.
+- **Clock set back (#68).** The repaint of the monitoring notification, the coordinate back-fill
+  and the ten-minute limit of the local profile error log no longer stall while the phone's clock
+  is behind their last run.
+- **Export (#68).** A destination that answers null for the truncating open mode gets the plain one.
+- **Build label.** The version shown by the app and stored in each row no longer ends in `-dirty`.
+  F-Droid removes a build helper file before building, which marked its builds as modified although
+  the code was the tagged commit (`3.2.0+7ed48c7-dirty`). The label is now the commit alone.
+- **English interface (#69).** Abstention codes in the antenna detail (`H12(retired)`; the stored
+  codes do not change), "OTA or empty battery" in the terminal, and the export error messages.
+
+### Documentation
+
+- [docs/devilray-coverage.md](docs/devilray-coverage.md): what the app sees and does not see of
+  each kind of fake base station behaviour described by the Devilray study (arXiv 2605.19232), and
+  how each answer was checked. None of the variants reproduced on the test bench reaches an alarm.
+- `SchemaV27`: its position repair (3.2.0) clears coordinates on a judgement and is not idempotent.
+  The comments said otherwise. The migration itself is unchanged and the limitation is listed in
+  [Status.md](Status.md#known-limitations-and-open-items) and in the manual.
+
+### Known limits of what is new
+
+- The signals under test need history of the real cell: nothing at a place visited for the first
+  time, nothing for an identity that is new altogether, nothing for a copy that keeps the real TAC
+  and bandwidth.
+- The minute a forensic case keeps before it opens is counted from the cycle that opens it, which
+  can be a few seconds after the signal; `storedDelayMs` says how many.
+- They have not been tested against real equipment, and no test on a device covers their
+  notification. The unit tests, lint, the release build and the instrumented tests pass.
+
+### Left for later
+
+- The `heuristics_en` column of `timeline.csv` (#69): CellCase has to learn it first.
+- A sequence rule for a short visit to an unknown cell and back (#67).
+- The engine findings of #68, with the next dataset cut.
+
 ## 3.2.0
 
 Version code 49, database schema 27. Every open issue that could be fixed without new field data,
