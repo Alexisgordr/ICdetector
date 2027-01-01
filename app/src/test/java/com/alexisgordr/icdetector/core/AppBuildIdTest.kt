@@ -1,6 +1,7 @@
 package com.alexisgordr.icdetector.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,11 +31,25 @@ class AppBuildIdTest {
         assertNull(AppBuildId.format("  ", "6bb5ed3"))
     }
 
+    @Test fun `the build label names the commit and does not depend on the state of the tree`() {
+        // F-Droid borra gradle/wrapper/gradle-wrapper.jar antes de compilar: con `--dirty` el APK
+        // publicado de la 3.2.0 se llamó `7ed48c7-dirty` sin tener cambios en el código.
+        val gradle = read("app/build.gradle.kts")
+        val command = gradle.lineSequence().single { it.contains("commandLine(\"git\", \"describe\"") }
+        assertFalse(command.contains("--dirty"))
+        assertTrue(gradle.contains("val commit = Regex(\"[0-9a-f]{7,40}\")"))
+    }
+
+    @Test fun `a label written by an older build is still read`() {
+        // Las filas y copias de la 3.0 a la 3.2.0 llevan `-dirty`; se siguen aceptando al leerlas.
+        assertEquals("3.2.0+7ed48c7-dirty", AppBuildId.format("3.2.0", "7ed48c7-dirty"))
+    }
+
     @Test fun `gradle, git archive and the app are wired together`() {
         val gradle = read("app/build.gradle.kts")
         assertTrue(gradle.contains("buildConfig = true"))
         assertTrue(gradle.contains("buildConfigField(\"String\", \"BUILD_COMMIT\", \"\\\"\$buildCommit\\\"\")"))
-        assertTrue(gradle.contains("\"git\", \"describe\", \"--always\", \"--dirty\", \"--abbrev=7\", \"--exclude=*\""))
+        assertTrue(gradle.contains("\"git\", \"describe\", \"--always\", \"--abbrev=7\", \"--exclude=*\""))
         assertTrue(gradle.contains("file(\"BUILD_COMMIT\")"))
         // En un checkout, BUILD_COMMIT es la plantilla; en un ZIP de `git archive` ya lleva el commit.
         // Antes la prueba solo aceptaba la plantilla y fallaba al compilar desde el ZIP.
