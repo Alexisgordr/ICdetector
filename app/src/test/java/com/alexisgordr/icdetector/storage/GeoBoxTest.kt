@@ -7,7 +7,7 @@ import org.junit.Test
 
 /** 3.2.0 — The box used to select rows near a position before the row limit applies. */
 class GeoBoxTest {
-    private val lat = 42.827; private val lon = -1.646
+    private val lat = 42.827; private val lon = 3.354
 
     @Test fun `the box contains every point of the circle`() {
         val box = GeoBox.around(lat, lon, 500.0)
