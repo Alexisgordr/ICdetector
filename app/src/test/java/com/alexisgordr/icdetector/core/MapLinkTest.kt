@@ -11,11 +11,11 @@ import java.util.Locale
 class MapLinkTest {
 
     @Test fun `geo link with marker`() {
-        assertEquals("geo:42.827100,-1.645800?q=42.827100,-1.645800", MapLink.geoUri(42.8271, -1.6458))
+        assertEquals("geo:42.827100,3.354200?q=42.827100,3.354200", MapLink.geoUri(42.8271, 3.3542))
     }
 
     @Test fun `web link is the OpenStreetMap one`() {
-        assertEquals("https://www.openstreetmap.org/?mlat=42.827100&mlon=-1.645800&zoom=15", MapLink.webUri(42.8271, -1.6458))
+        assertEquals("https://www.openstreetmap.org/?mlat=42.827100&mlon=3.354200&zoom=15", MapLink.webUri(42.8271, 3.3542))
     }
 
     @Test fun `no link without a valid position`() {
