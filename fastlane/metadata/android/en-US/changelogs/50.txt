@@ -1,0 +1,6 @@
+3.2.1 — fixes and two signals under test. Installs over 3.2.0 and keeps its data. Rules, score and alarms do not change.
+
+• Another app can no longer resume a monitoring you stopped.
+• Timers no longer stall when the phone's clock is set back.
+• English interface without Spanish words.
+• New, off by default: Settings → Notify signals under test. A silent notice and a forensic case when a known cell shows another tracking area or bandwidth. Not validated, not scored.
