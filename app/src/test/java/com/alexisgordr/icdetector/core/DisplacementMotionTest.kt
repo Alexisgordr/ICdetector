@@ -13,7 +13,7 @@ import java.io.File
  */
 class DisplacementMotionTest {
     private val minute = 60_000L
-    private val lat0 = 42.827; private val lon0 = -1.646
+    private val lat0 = 42.827; private val lon0 = 3.354
     private val perMetre = 1.0 / 111_320.0
     private fun DisplacementMotion.at(tMs: Long, northM: Double = 0.0, accuracy: Float? = 15f) =
         observe(lat0 + northM * perMetre, lon0, tMs, accuracy)
