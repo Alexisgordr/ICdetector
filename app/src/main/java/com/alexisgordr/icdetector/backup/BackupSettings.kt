@@ -21,6 +21,8 @@ object BackupSettings {
         "stable_site_silent_notices" to Type.BOOLEAN,
         // 3.1.0 (#42) — Reanudar el monitoreo tras reiniciar (BootStart.PREF_ENABLED).
         "start_on_boot" to Type.BOOLEAN,
+        // 3.2.1 — Avisar de señales en pruebas (ExperimentalNotices.PREF_ENABLED).
+        "experimental_signal_notices" to Type.BOOLEAN,
         // 3.1.3 (#50) — Tamaño del texto (TextScale.PREF_KEY).
         "text_scale" to Type.STRING
     )
@@ -34,6 +36,7 @@ object BackupSettings {
         "legacy_network_alert_mode" to "NOTIFY",
         "stable_site_silent_notices" to true,
         "start_on_boot" to false,
+        "experimental_signal_notices" to false,
         "text_scale" to "NORMAL"
     )
 
