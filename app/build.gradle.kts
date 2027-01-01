@@ -22,14 +22,17 @@ plugins {
 }
 
 // 3.0 — Commit de esta compilación, para AppVersion (`versionName+commit`, ver core/AppBuildId.kt).
-// Desde el repositorio: `git describe` (commit corto, `-dirty` con cambios sin commitear). Desde un
-// ZIP de `git archive`: el fichero BUILD_COMMIT, que git rellena (export-subst). Si no: "nogit".
+// Desde el repositorio: `git describe` (commit corto). Desde un ZIP de `git archive`: el fichero
+// BUILD_COMMIT, que git rellena (export-subst). Si no: "nogit".
 // Con proveedores de Gradle, compatible con la caché de configuración.
+// 3.2.1 — Sin `--dirty`. La etiqueta nombra el commit y nada más: el escáner de F-Droid borra
+// `gradle/wrapper/gradle-wrapper.jar` antes de compilar, git veía el árbol modificado y el APK
+// publicado de la 3.2.0 salió como `7ed48c7-dirty` sin que su código tuviera un solo cambio.
 val buildCommit: String = run {
-    val commit = Regex("[0-9a-f]{7,40}(-dirty)?")
+    val commit = Regex("[0-9a-f]{7,40}")
     val fromGit = runCatching {
         providers.exec {
-            commandLine("git", "describe", "--always", "--dirty", "--abbrev=7", "--exclude=*")
+            commandLine("git", "describe", "--always", "--abbrev=7", "--exclude=*")
             isIgnoreExitValue = true
         }.standardOutput.asText.get().trim()
     }.getOrDefault("")
@@ -57,9 +60,9 @@ android {
         minSdk = 31
         targetSdk = 37
 
-        versionCode = 49
+        versionCode = 50
         buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
-        versionName = "3.2.0"
+        versionName = "3.2.1"
 
         // 3.0 — Las betas usan el mismo identificador y nombre que la versión final, para poder
         // actualizar de beta a release. La 3.0 requiere instalación limpia (ver README/IMPORTANT);
