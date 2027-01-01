@@ -21,16 +21,31 @@ object ExportCleanup {
      */
     val OPEN_MODES: List<String> = listOf("wt", "w")
 
-    /** Opens with the first mode of [OPEN_MODES] that the destination accepts; the last failure is rethrown. */
+    /**
+     * Opens with the first mode of [OPEN_MODES] that the destination accepts; the last failure is
+     * rethrown. 3.2.1 (#68, point 8) — A provider may refuse a mode by answering null instead of
+     * throwing: that is also "this mode did not work" and the next one is tried. Null is returned
+     * only when no mode threw and every one answered null.
+     */
     fun <T> openWithFallback(open: (mode: String) -> T): T {
         var failure: Exception? = null
+        var answeredNull = false
+        var nullAnswer: T? = null
         for (mode in OPEN_MODES) {
             try {
-                return open(mode)
+                val opened = open(mode)
+                if (opened != null) return opened
+                answeredNull = true
+                nullAnswer = opened
             } catch (e: Exception) {
                 failure = e
             }
         }
-        throw failure ?: IllegalStateException("no open mode")
+        if (failure != null) throw failure
+        if (answeredNull) {
+            @Suppress("UNCHECKED_CAST")
+            return nullAnswer as T
+        }
+        throw IllegalStateException("no open mode")
     }
 }
