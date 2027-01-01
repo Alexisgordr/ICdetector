@@ -7,6 +7,7 @@ import com.alexisgordr.icdetector.models.ForensicCaseState
 import com.alexisgordr.icdetector.models.ForensicSample
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.MessageDigest
@@ -63,6 +64,47 @@ class ForensicExporterTest {
         assertEquals("2.10.6", json.getString("appVersion"))
         assertEquals("Pixel 9a", json.getString("device"))
         assertTrue(json.isNull("closedAt"))
+    }
+
+    @Test fun `a signal under test is exported with its reason, and a case without one has no such file`() {
+        assertFalse("identity_signals.json" in files.keys)
+        val evidence = com.alexisgordr.icdetector.core.IdentitySignalEvidence(
+            com.alexisgordr.icdetector.core.IdentitySignalEvidence.Kind.TAC, "40001", "40000", 2_600, 60, rfSettled = true,
+            cell = com.alexisgordr.icdetector.core.IdentitySignalEvidence.Cell("214", "07", "40001", "200", "LTE", 1301),
+            readingWallMs = 1_790_000_012_000
+        )
+        fun withSignal(s: ForensicSample) = s.copy(
+            event = "IDENTITY_SIGNAL_UNDER_TEST",
+            payloadJson = JSONObject(s.payloadJson).put("identitySignals", org.json.JSONArray().put(JSONObject(evidence.fields())))
+                .put("caseOpenedBy", "SIGNAL_UNDER_TEST").toString()
+        )
+        val exported = ForensicExporter.buildFiles(
+            forensicCase = case,
+            samples = listOf(
+                sample(1, 1_790_000_000_000, "OBSERVATION", listOf("línea A")),
+                withSignal(sample(2, 1_790_000_015_000, "OBSERVATION", listOf("línea B")))
+            ),
+            appVersion = "3.2.1", appVersionCode = 50
+        )
+        assertEquals(
+            listOf("case.json", "timeline.csv", "cells.csv", "heuristics.csv", "trust_site.csv", "capabilities.json",
+                "identity_signals.json", "terminal.log", "terminal_en.log", "SHA256SUMS.txt"),
+            exported.keys.toList()
+        )
+        val json = JSONObject(exported.getValue("identity_signals.json").decodeToString())
+        val observations = json.getJSONArray("observations")
+        assertEquals("only the sample that saw it", 1, observations.length())
+        val one = observations.getJSONObject(0)
+        assertEquals("IDENTITY_SIGNAL_UNDER_TEST", one.getString("event"))
+        assertEquals("it says this sample opened the case, and for what", "SIGNAL_UNDER_TEST", one.getString("caseOpenedBy"))
+        val signal = one.getJSONArray("signals").getJSONObject(0)
+        assertEquals("TAC", signal.getString("kind"))
+        assertEquals("40001", signal.getString("seen")); assertEquals("40000", signal.getString("usual"))
+        assertEquals(2_600, signal.getInt("usualObservations")); assertEquals(60, signal.getInt("usualDays"))
+        assertEquals("the cell and time of the reading that produced it", "200", signal.getString("cellId"))
+        assertEquals("2026-09-21T14:13:32Z", signal.getString("readingTimeUtc"))
+        assertTrue(json.getString("note").contains("not an alarm"))
+        assertTrue("the new file has its hash too", exported.getValue("SHA256SUMS.txt").decodeToString().contains("identity_signals.json"))
     }
 
     @Test fun `tables keep one row per sample and per cell`() {
