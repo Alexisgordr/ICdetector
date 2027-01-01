@@ -13,6 +13,10 @@ internal class MonitoringControlStore(private val context: Context) : Monitoring
     override fun setStoppedByUser(stopped: Boolean) {
         context.getSharedPreferences(MonitoringStopSink.PREFS_FILE, Context.MODE_PRIVATE)
             .edit { putBoolean(MonitoringControl.PREF_STOPPED_BY_USER, stopped) }
+        // 3.2.1 (#68, point 10) — A Stop leaves no "tap to resume" notice behind, and no token:
+        // both ways of stopping (the service's and the activity's when it is not bound) come here.
+        // Until now the notice was only cancelled by a successful start.
+        if (stopped) ServiceNotificationController.cancelResumeAfterBoot(context)
     }
 
     companion object {
