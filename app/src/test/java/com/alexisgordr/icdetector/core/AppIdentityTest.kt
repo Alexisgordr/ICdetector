@@ -46,10 +46,10 @@ class AppIdentityTest {
         assertFalse("sin guardas muertas de API 31", controller.contains("VERSION_CODES.S"))
     }
 
-    @Test fun `3_2_0 follows 3_1_8 and no store note is ahead of it`() {
+    @Test fun `3_2_1 follows 3_2_0 and no store note is ahead of it`() {
         val code = Regex("versionCode = (\\d+)").find(gradle())!!.groupValues[1].toInt()
-        assertEquals(49, code)
-        assertTrue(gradle().contains("versionName = \"3.2.0\""))
+        assertEquals(50, code)
+        assertTrue(gradle().contains("versionName = \"3.2.1\""))
         val fastlane = listOf(File("fastlane"), File("../fastlane")).first { it.isDirectory }
         for (locale in listOf("en-US", "es-ES")) {
             val dir = File(fastlane, "metadata/android/$locale/changelogs")
