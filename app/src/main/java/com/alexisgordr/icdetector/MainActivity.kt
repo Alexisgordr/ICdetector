@@ -176,8 +176,13 @@ class MainActivity : ComponentActivity() {
      */
     private fun resumeAfterBootIfAsked(intent: Intent?) {
         val asked = intent?.getBooleanExtra(com.alexisgordr.icdetector.core.BootStart.EXTRA_RESUME_AFTER_BOOT, false) == true
-        if (!com.alexisgordr.icdetector.core.BootStart.resumeOnOpen(asked, com.alexisgordr.icdetector.backup.FirstRun.isPending(this))) return
+        // 3.2.1 (#68) — El extra puede venir de cualquier app; el token de un solo uso, solo del aviso.
+        val presented = intent?.getStringExtra(com.alexisgordr.icdetector.core.BootStart.EXTRA_RESUME_TOKEN)
+        val stored = getSharedPreferences(com.alexisgordr.icdetector.service.MonitoringStopSink.PREFS_FILE, MODE_PRIVATE)
+            .getString(com.alexisgordr.icdetector.core.BootStart.PREF_RESUME_TOKEN, null)
+        if (!com.alexisgordr.icdetector.core.BootStart.resumeOnOpen(asked, com.alexisgordr.icdetector.backup.FirstRun.isPending(this), presented, stored)) return
         intent?.removeExtra(com.alexisgordr.icdetector.core.BootStart.EXTRA_RESUME_AFTER_BOOT)
+        intent?.removeExtra(com.alexisgordr.icdetector.core.BootStart.EXTRA_RESUME_TOKEN)
         com.alexisgordr.icdetector.service.ServiceNotificationController.cancelResumeAfterBoot(this)
         // Tocar ese aviso es pedirlo: reanuda aunque antes se hubiera detenido a mano.
         startAndBindService(explicit = true)
