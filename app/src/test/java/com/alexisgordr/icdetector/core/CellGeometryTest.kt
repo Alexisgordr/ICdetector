@@ -24,24 +24,24 @@ class CellGeometryTest {
 
     @Test
     fun `el centro es la mediana y resiste un fix disparatado`() {
-        val samples = cluster(42.8270, -1.6458, 8) +
+        val samples = cluster(42.8270, 3.3542, 8) +
             CellLocationSample(52.3676, 4.9041)   // el fix de Ámsterdam visto en campo
         val p = CellGeometry.profile(samples)
         assertTrue("La mediana no debe irse a Holanda", p.latitude in 42.82..42.83)
-        assertTrue(p.longitude in -1.65..-1.64)
+        assertTrue(p.longitude in 3.35..3.36)
     }
 
     @Test
     fun `el radio P90 ignora la cola pero no la borra`() {
-        val p = CellGeometry.profile(cluster(42.8270, -1.6458, 10))
+        val p = CellGeometry.profile(cluster(42.8270, 3.3542, 10))
         assertTrue("Un grupo apretado tiene radio pequeño", p.radiusP90 < 100.0)
         assertEquals(10, p.sampleCount)
     }
 
     @Test
     fun `no se publica perfil sin muestras suficientes`() {
-        assertNull(CellGeometry.profileOrNull(cluster(42.8270, -1.6458, 2)))
-        assertNotNull(CellGeometry.profileOrNull(cluster(42.8270, -1.6458, 3)))
+        assertNull(CellGeometry.profileOrNull(cluster(42.8270, 3.3542, 2)))
+        assertNotNull(CellGeometry.profileOrNull(cluster(42.8270, 3.3542, 3)))
     }
 
     // ── Partición de la identidad ────────────────────────────────────────────────────────────
@@ -80,8 +80,8 @@ class CellGeometryTest {
     @Test
     fun `los sectores de una misma torre observados juntos son coherentes`() {
         val profiles = mapOf(
-            "214-07-31601-79362069-LTE" to CellGeometry.profile(cluster(42.8270, -1.6458)),
-            "214-07-31601-79362070-LTE" to CellGeometry.profile(cluster(42.8272, -1.6460))
+            "214-07-31601-79362069-LTE" to CellGeometry.profile(cluster(42.8270, 3.3542)),
+            "214-07-31601-79362070-LTE" to CellGeometry.profile(cluster(42.8272, 3.3540))
         )
         val sites = CellGeometry.siteCoherence(profiles)
         assertEquals(1, sites.size)
@@ -92,9 +92,9 @@ class CellGeometryTest {
     @Test
     fun `un sector que dice ser de una torre lejana se marca incoherente`() {
         val profiles = mapOf(
-            "214-07-31601-79362069-LTE" to CellGeometry.profile(cluster(42.8270, -1.6458)),
+            "214-07-31601-79362069-LTE" to CellGeometry.profile(cluster(42.8270, 3.3542)),
             // Mismo eNodeB por aritmética, pero observado a ~110 km.
-            "214-07-31601-79362070-LTE" to CellGeometry.profile(cluster(43.8270, -1.6458))
+            "214-07-31601-79362070-LTE" to CellGeometry.profile(cluster(43.8270, 3.3542))
         )
         val site = CellGeometry.siteCoherence(profiles).single()
         assertFalse(site.coherent)
@@ -103,7 +103,7 @@ class CellGeometryTest {
 
     @Test
     fun `un emplazamiento con un solo sector no se informa`() {
-        val profiles = mapOf("214-07-31601-79362069-LTE" to CellGeometry.profile(cluster(42.8270, -1.6458)))
+        val profiles = mapOf("214-07-31601-79362069-LTE" to CellGeometry.profile(cluster(42.8270, 3.3542)))
         assertTrue(CellGeometry.siteCoherence(profiles).isEmpty())
     }
 
@@ -112,8 +112,8 @@ class CellGeometryTest {
     @Test
     fun `un handover entre celdas solapadas no deja hueco sin explicar`() {
         val profiles = mapOf(
-            "A" to CellGeometry.profile(cluster(42.8270, -1.6458)),
-            "B" to CellGeometry.profile(cluster(42.8290, -1.6470))
+            "A" to CellGeometry.profile(cluster(42.8270, 3.3542)),
+            "B" to CellGeometry.profile(cluster(42.8290, 3.3530))
         )
         val check = CellGeometry.routeCoherence(listOf(Triple("A", "B", 10 to 4)), profiles).single()
         assertTrue(check.coherent)
@@ -139,7 +139,7 @@ class CellGeometryTest {
 
     @Test
     fun `una ruta sin perfil en algun extremo no se evalua`() {
-        val profiles = mapOf("A" to CellGeometry.profile(cluster(42.8270, -1.6458)))
+        val profiles = mapOf("A" to CellGeometry.profile(cluster(42.8270, 3.3542)))
         assertTrue(CellGeometry.routeCoherence(listOf(Triple("A", "B", 3 to 0)), profiles).isEmpty())
     }
 
@@ -148,8 +148,8 @@ class CellGeometryTest {
     @Test
     fun `la proyeccion coloca los extremos en los bordes y corrige la longitud`() {
         val profiles = listOf(
-            CellGeometry.profile(cluster(42.8200, -1.6500)),
-            CellGeometry.profile(cluster(42.8400, -1.6300))
+            CellGeometry.profile(cluster(42.8200, 3.3500)),
+            CellGeometry.profile(cluster(42.8400, 3.3700))
         )
         val bounds = CellGeometry.boundsOf(profiles)!!
         assertEquals(0f, bounds.relativeY(bounds.maxLat), 0.001f)
@@ -160,7 +160,7 @@ class CellGeometryTest {
 
     @Test
     fun `todas las celdas en un punto no revientan la proyeccion`() {
-        val p = CellGeometry.profile(cluster(42.8270, -1.6458, 4))
+        val p = CellGeometry.profile(cluster(42.8270, 3.3542, 4))
         val bounds = CellGeometry.boundsOf(listOf(p, p))!!
         val x = bounds.relativeX(p.longitude)
         val y = bounds.relativeY(p.latitude)
