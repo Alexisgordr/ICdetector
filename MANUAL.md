@@ -90,10 +90,23 @@ cannot be mixed. Export what you want to keep, uninstall the app, install the cu
 from scratch** on the first start (restoring a 3.0 backup would bring the old data back). Set the
 location mode again afterwards.
 
-**3.2.0 installs over any 3.1.x.** Nothing to export or reinstall: the history is kept and moved to
-database schema 27 on the first start. That step cannot be undone: an earlier version cannot open
-the database afterwards, so going back to 3.1.8 means reinstalling. Make a backup first
+**3.2.1 installs over 3.2.0 or any 3.1.x.** Nothing to export or reinstall. Coming from 3.2.0 the
+database is not touched (schema 27 in both). Coming from 3.1.x the history is kept and moved to
+schema 27 on the first start. That step cannot be undone: an earlier version cannot open the
+database afterwards, so going back to 3.1.8 means reinstalling. Make a backup first
 (*Settings → Backup*) if you may want to.
+
+**One thing that step changes in old rows.** Coming from 3.1.x, the migration clears the stored
+coordinates of rows that look like the trace of a bogus GPS fix: one or two located rows more than
+about 5.5 km from the rows before and after, written on a cell known at the place left. Those fixes
+caused false alarms in the field. It is a judgement, not a proof: a real trip that stayed on one
+large (rural) cell and left only one or two located rows loses those coordinates too, and they
+cannot be recovered. The rows themselves are kept. A backup made before updating keeps the
+original positions.
+
+**Going back a version.** Android does not install an older version over a newer one. To return
+from 3.2.1 to 3.2.0: make a backup in the app, uninstall, install 3.2.0 and restore the backup,
+which 3.2.0 accepts because the schema is the same.
 
 > The field-collection campaign restarted on 3.1.0 from a full reinstall, and a new stage of its
 > data starts on 3.2.0 without one; see [IMPORTANT.md](IMPORTANT.md).
@@ -248,7 +261,7 @@ ICdetection uses four notification channels, which you can configure separately 
 
 | Channel | What it shows | Sound |
 |---|---|---|
-| **Monitoring** | The persistent notification (cell, signal, verification), updated every few seconds | Always silent, whatever the channel setting |
+| **Monitoring** | The persistent notification (cell, signal, verification), updated every few seconds. Also, only with *Notify signals under test* on, the notice *Signal under test (not an alarm)* | Always silent, whatever the channel setting |
 | **Security alerts** | A confirmed network anomaly, once per episode | Keep it alerting so you hear an alarm |
 | **2G/3G network** | Use of or change to 2G/3G, once per episode (see below) | Silent unless you choose *Notification and sound*; then as this channel and Android allow |
 | **Stable-Site silent notices** | An unusual cell change at a known place, once per episode (see *Stable-Site*) | Never: low importance, no sound, no vibration |
@@ -616,6 +629,53 @@ observations not yet evaluated, and document it. This version does not change it
 held-out deviations across several phones, models and places; a false-positive rate per level in
 normal use; the same analysis with a known disturbance; and a calibration. Until then the algorithm
 is marked as not validated and the option stays display-only.
+
+### Signals under test (shadow mode)
+
+From 3.2.1. Two checks that compare the serving cell with its own history on this phone. They run
+in shadow: they do not change the score, the temporal phases, the alarms or the rows stored in the
+history, and they are not counted among the rules H1 to H17.
+
+**Same cell, another tracking area.** The app identifies a cell by MCC, MNC, TAC, Cell ID and
+technology. A transmitter that copies a real cell and changes only the TAC, because a tracking area
+change is what makes a phone identify itself, therefore arrives as a cell never seen, with no
+history for any rule to compare. This check looks across the TAC: the same MCC, MNC, Cell ID and
+technology, known under one TAC, now under another.
+
+**Known cell, another bandwidth.** The bandwidth of an LTE cell is fixed by the operator and
+announced by the cell, and the phone decodes the carrier over exactly that width. The check reports
+a cell on a channel at a bandwidth it has never used there. No width is wrong in itself: the cell
+is compared only with itself. LTE only (Android does not report the bandwidth of an NR cell), and
+only for a reading whose radio fields are settled (section 3).
+
+**What both need.** History of the real cell: a value becomes a reference after 10 observations on
+2 different days, counted over settled rows only. The same bar makes a new value stop being
+reported, which is what happens when an operator really moves a cell to another tracking area or
+refarms a band. Without a reference they say nothing, so they are silent at a place visited for
+the first time and for an identity that is new altogether.
+
+**What you see.** One line in the terminal, once per visit to the cell:
+
+```text
+[IDENTIDAD sombra] misma celda con otro TAC: ahora 40001, habitual 40000 (en sombra, no puntúa)
+```
+
+In English: *same cell under another TAC: now 40001, usual 40000 (shadow, not scored)*.
+
+**Settings → Notify signals under test** is off by default. With it on, the same event also gives:
+
+- a silent notification, *Signal under test (not an alarm)*, on the monitoring channel; and
+- an observation forensic case (section 10) with the 60 seconds before and the 60 seconds after,
+  at most one per cell and hour.
+
+The setting is for every signal under test; today there are these two. The usual alarms do not
+depend on it. It is saved in a backup, and a backup without it leaves it off.
+
+**Limits.** A transmitter that keeps the real TAC and bandwidth is outside both checks. One that
+stays for two days is accepted after having been reported during them. They have been replayed
+over about seventy days of one phone's history, where they reported nothing, and have not been
+tested against real equipment. What they cover of a documented adversary, and what they do not, is
+in [docs/devilray-coverage.md](docs/devilray-coverage.md).
 
 ---
 
@@ -1274,6 +1334,16 @@ preservation, not an alarm. Staying in `CHANGED` does not create repeated cases;
 `ESTABLISHED` and changing again is a new transition. If temporal detection begins while the case is
 active, the case is promoted and continued without a duplicate.
 
+**Signals under test (from 3.2.1).** With *Settings → Notify signals under test* on, a signal under
+test opens the same kind of case: `ICD-OBS-`, silent, with the 60 seconds before and after, and no
+effect on the score. At most one per cell of the signal and hour. The sample that saw the signal
+stores why in its own field: what was seen, the usual value, how much history backed it, and the
+cell and time of the reading that produced it, because the case is opened by the next cycle the app
+publishes and that one can already be on another cell. The event of that sample keeps saying what
+the detector did (`ANOMALY_STARTED`, `RECOVERY_STARTED`…); it is named
+`IDENTITY_SIGNAL_UNDER_TEST` only when the detector had nothing to say. Such a case does not stop a
+trust contradiction of the same cell from opening its own case that day.
+
 ### Forensic states
 
 - **CAPTURING:** the suspicious episode is still being recorded.
@@ -1297,6 +1367,7 @@ ICD-YYYY-MM-DD-NNNN.zip
 ├── heuristics.csv
 ├── trust_site.csv
 ├── capabilities.json
+├── identity_signals.json   (only when a signal under test is in the case)
 ├── terminal.log
 ├── terminal_en.log
 └── SHA256SUMS.txt
@@ -1310,6 +1381,7 @@ ICD-YYYY-MM-DD-NNNN.zip
 | `heuristics.csv` | Rule state and explanation by cycle |
 | `trust_site.csv` | Local cell confidence (state, percentage, contradictions) and the Stable-Site decision by cycle |
 | `capabilities.json` | Data the device could and could not provide |
+| `identity_signals.json` | From 3.2.1, and only when a sample carries a signal under test: for each such sample, its time and event, what was seen and what was usual, the observations and days behind the usual value, the cell and time of the reading, how long after it the sample was stored (`storedDelayMs`), and whether it opened the case (`caseOpenedBy`) |
 | `terminal.log` | Terminal lines around the case, in order; repeated lines are separate events |
 | `terminal_en.log` | From 3.2.0: the same lines, one for one, in English |
 | `SHA256SUMS.txt` | SHA-256 digests to detect later modification |
@@ -1400,8 +1472,10 @@ ObservationId, ChurnCells15m, ChurnChanges15m, ChurnMotion
 - `AppVersion` is the version that recorded the row; use it to apply dataset cuts per row. From
   3.0 it also names the build: `versionName+commit`, for example `3.0.0+6bb5ed3`, so rows from
   different builds of the same version (such as the many builds of each 3.0 beta) can be separated.
-  `-dirty` means the build had uncommitted changes; `nogit` means the commit could not be known
-  (built without git and not from a `git archive` ZIP). The part after `+` does not change the
+  Up to 3.2.0 a `-dirty` ending meant the source folder differed from the commit when it was built;
+  F-Droid removes a build helper file before building, so its builds carried it with no change in
+  the code (`3.2.0+7ed48c7-dirty` is the published 3.2.0). From 3.2.1 the label is the commit alone.
+  `nogit` means the commit could not be known (built without git and not from a `git archive` ZIP). The part after `+` does not change the
   version.
 - `ExportDevice` and `ExportAndroid` describe the phone that made the export (manufacturer, model,
   Android version), with no personal or hardware identifier.
