@@ -78,7 +78,7 @@ class StableSiteSiblingsTest {
 
     // ------------------------------------------------------------------ late precise fix
 
-    private val lat = 42.827; private val lon = -1.646
+    private val lat = 42.827; private val lon = 3.354
     private val perMetre = 1.0 / 111_320.0
     private fun fix(northM: Double = 0.0, accuracy: Float? = 92f) = ObservedFix(lat + northM * perMetre, lon, accuracy)
     private val noSite = StableSiteDecision(reason = "NO_SERVING_CELL")
