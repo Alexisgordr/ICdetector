@@ -126,7 +126,7 @@ class SchemaV27MigrationTest {
 
     // ------------------------------------------------------------------ repair 2: isolated positions
 
-    private val homeLat = 42.827; private val homeLon = -1.646
+    private val homeLat = 42.827; private val homeLon = 3.354
     private fun home(cid: String = "79362070", minutes: Long = 15) = row(cid, 179, 2850, homeLat, homeLon, minutes = minutes)
     private fun unlocated(cid: String = "79362070", minutes: Long = 15) = row(cid, 179, 2850, minutes = minutes)
     private fun located(id: String) = single("SELECT COUNT(*) FROM history WHERE id=$id AND lat IS NOT NULL AND lon IS NOT NULL AND gps_accuracy_m IS NOT NULL") == "1"
@@ -136,11 +136,11 @@ class SchemaV27MigrationTest {
     @Test fun `the field rows lose their coordinates and nothing else`() {
         repeat(4) { home() }
         // 2026-11-30 18:03 — one row 12 km away, home again 75 minutes later.
-        val nov30 = row("79362070", 179, 2850, 42.937, -1.643, minutes = 15)
+        val nov30 = row("79362070", 179, 2850, 42.937, 3.357, minutes = 15)
         unlocated(); unlocated(); unlocated(); unlocated(); home()
         // 2026-12-19 17:08 — one row 38 km away between two rows at home three hours apart.
         unlocated()
-        val dec19 = row("79362070", 179, 2850, 43.166, -1.675, minutes = 15)
+        val dec19 = row("79362070", 179, 2850, 43.166, 3.325, minutes = 15)
         repeat(9) { unlocated() }; home()
         // 2026-12-21 16:33 and 16:34 — the alarm: the same fix 129 km away written twice; the next
         // row with a position came 39 hours later.
@@ -154,7 +154,7 @@ class SchemaV27MigrationTest {
         val nov11b = row("79496980", 179, 1301, 41.957, -2.140, minutes = 1)
         home()
         // 2026-11-03 20:25 — 6.4 km.
-        val nov03 = row("79362070", 179, 2850, 42.827, -1.568, minutes = 5)
+        val nov03 = row("79362070", 179, 2850, 42.827, 3.432, minutes = 5)
         home(minutes = 21)
 
         val locatedBefore = single("SELECT COUNT(*) FROM history WHERE lat IS NOT NULL")!!.toInt()
@@ -177,6 +177,54 @@ class SchemaV27MigrationTest {
         home()
         migrate()
         (listOf(one) + two + three).forEach { assertTrue("row $it", located(it)) }
+    }
+
+    // ------------------------------------------------ known limits, pinned (review of 3.2.1)
+
+    /**
+     * A large cell does serve two places more than 5.5 km apart. A real trip that stayed on a cell
+     * known at home and left one or two located rows is indistinguishable, for this repair, from
+     * the bogus fix it was written for: the coordinates are cleared. Three rows away are kept.
+     */
+    @Test fun `known limit - a real trip on the same large cell with one or two located rows loses them`() {
+        exec(SchemaV27.STATEMENTS.single())
+        val cell = "8000001"
+        val ids = List(4) { home(cell) } + row(cell, 179, 2850, homeLat + 0.08, homeLon) + List(2) { home(cell) }
+        exec(SchemaV27.NULL_ISOLATED_POSITIONS)
+        assertTrue("one row 8 km away, same cell: cleared", stripped(ids[4]))
+        assertTrue(ids.filterIndexed { i, _ -> i != 4 }.all(::located))
+
+        exec("DELETE FROM history")
+        val two = List(4) { home(cell) } + row(cell, 179, 2850, homeLat + 0.08, homeLon) +
+            row(cell, 179, 2850, homeLat + 0.081, homeLon) + List(2) { home(cell) }
+        exec(SchemaV27.NULL_ISOLATED_POSITIONS)
+        assertTrue("two located rows away, next to each other: both cleared", stripped(two[4]) && stripped(two[5]))
+        assertTrue(two.filterIndexed { i, _ -> i != 4 && i != 5 }.all(::located))
+
+        exec("DELETE FROM history")
+        val three = List(4) { home(cell) } + List(3) { row(cell, 179, 2850, homeLat + 0.08, homeLon) } + List(2) { home(cell) }
+        exec(SchemaV27.NULL_ISOLATED_POSITIONS)
+        assertTrue("three rows away are a stay, not an odd fix: kept", three.all(::located))
+    }
+
+    /** Clearing a position changes the neighbours of the others: a second pass can clear more. */
+    @Test fun `known limit - the position repair is not idempotent, so it runs once`() {
+        exec(SchemaV27.STATEMENTS.single())
+        val a = homeLat; val o = homeLon
+        val track = listOf(
+            "8000001" to (a to o + 0.08), "8000001" to (a + 0.16 to o), "8000001" to (a + 0.08 to o), "8000001" to (a + 0.16 to o),
+            "8000001" to (a to o + 0.08), "8000001" to (a to o), "8000001" to (a + 0.16 to o), "8000002" to (a to o + 0.08),
+            "8000001" to (a to o + 0.08), "8000001" to (a to o)
+        )
+        track.forEach { (cid, p) -> row(cid, 179, 2850, p.first, p.second) }
+        fun cleared() = single("SELECT COUNT(*) FROM history WHERE lat IS NULL")!!.toInt()
+        exec(SchemaV27.NULL_ISOLATED_POSITIONS); val first = cleared()
+        exec(SchemaV27.NULL_ISOLATED_POSITIONS); val second = cleared()
+        assertTrue("the second pass cleared more ($first, then $second)", second > first)
+        // The wiring is what protects the data: the repairs run only when the column was just added.
+        val helper = java.io.File("src/main/java/com/alexisgordr/icdetector/storage/CellDbHelper.kt").readText()
+        val apply = helper.substringAfter("private fun applySchemaV27(db: SQLiteDatabase) {").substringBefore("\n    }\n")
+        assertTrue(apply.contains("if (columnAdded) SchemaV27.REPAIRS.forEach"))
     }
 
     @Test fun `the cell must be known at the place left - three located rows there`() {
