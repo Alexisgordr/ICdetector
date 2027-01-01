@@ -13,9 +13,9 @@ class GpsFixContinuityTest {
     @Test
     fun `isolated 18 km excursion from forensic case is rejected`() {
         val gate = GpsFixContinuity()
-        val home = fix(42.826849152334034, -1.6458487138152122, 0)
-        val outlier = fix(42.74115408305079, -1.8401442468166351, 350, 69.38776f)
-        val backHome = fix(42.82696830108762, -1.6458604484796524, 511)
+        val home = fix(42.826849152334034, 3.3541512861847878, 0)
+        val outlier = fix(42.74115408305079, 3.1598557531833649, 350, 69.38776f)
+        val backHome = fix(42.82696830108762, 3.3541395515203476, 511)
 
         assertFalse(gate.accept(home, outlier))
         assertTrue(gate.accept(home, backHome))
@@ -24,8 +24,8 @@ class GpsFixContinuityTest {
     @Test
     fun `cached outlier cannot confirm itself`() {
         val gate = GpsFixContinuity()
-        val home = fix(42.826849, -1.645849, 0)
-        val outlier = fix(42.741154, -1.840144, 350, 69f)
+        val home = fix(42.826849, 3.354151, 0)
+        val outlier = fix(42.741154, 3.159856, 350, 69f)
 
         assertFalse(gate.accept(home, outlier))
         assertFalse(gate.accept(home, outlier))
@@ -35,9 +35,9 @@ class GpsFixContinuityTest {
     @Test
     fun `two distinct coherent fixes allow high speed train`() {
         val gate = GpsFixContinuity()
-        val reference = fix(42.826849, -1.645849, 0)
-        val trainFirst = fix(42.826849, -1.560800, 100)
-        val trainSecond = fix(42.826849, -1.552300, 110)
+        val reference = fix(42.826849, 3.354151, 0)
+        val trainFirst = fix(42.826849, 3.439200, 100)
+        val trainSecond = fix(42.826849, 3.447700, 110)
 
         assertFalse(gate.accept(reference, trainFirst))
         assertTrue(gate.accept(reference, trainSecond))
@@ -46,19 +46,19 @@ class GpsFixContinuityTest {
     @Test
     fun `ordinary road movement remains immediate`() {
         val gate = GpsFixContinuity()
-        val reference = fix(42.826849, -1.645849, 0)
-        val road = fix(42.826849, -1.628000, 60)
+        val reference = fix(42.826849, 3.354151, 0)
+        val road = fix(42.826849, 3.372000, 60)
 
         assertTrue(gate.accept(reference, road))
     }
 
     // ------------------------------------------------------------------ 3.2.0 (#54)
 
-    private val home = fix(42.827, -1.646, 0, 30f)
+    private val home = fix(42.827, 3.354, 0, 30f)
     private val minutes = 60L
 
     /** A point [km] kilometres north of home. */
-    private fun north(km: Double, seconds: Long, accuracy: Float = 40f) = fix(42.827 + km / 111.195, -1.646, seconds, accuracy)
+    private fun north(km: Double, seconds: Long, accuracy: Float = 40f) = fix(42.827 + km / 111.195, 3.354, seconds, accuracy)
 
     @Test
     fun `the two field alarms - a far fix after a long time indoors is not accepted`() {
@@ -71,7 +71,7 @@ class GpsFixContinuityTest {
             assertFalse("the same fix read again in the next cycles", gate.accept(home, bogus))
             assertFalse(gate.accept(home, bogus))
             // The next real fix is at home: accepted, and the outlier is forgotten.
-            assertTrue(gate.accept(home, fix(42.8271, -1.6461, after + 15)))
+            assertTrue(gate.accept(home, fix(42.8271, 3.3539, after + 15)))
         }
     }
 
@@ -160,9 +160,9 @@ class GpsFixContinuityTest {
 
     @Test
     fun `a fix that is not newer than the reference is accepted only in its area`() {
-        val reference = fix(42.827, -1.646, 100)
-        assertEquals(GpsFixContinuity.Decision.ACCEPTED, GpsFixContinuity().evaluate(reference, fix(42.827, -1.646, 100)))
-        assertEquals(GpsFixContinuity.Decision.ACCEPTED, GpsFixContinuity().evaluate(reference, fix(42.8271, -1.6461, 40)))
+        val reference = fix(42.827, 3.354, 100)
+        assertEquals(GpsFixContinuity.Decision.ACCEPTED, GpsFixContinuity().evaluate(reference, fix(42.827, 3.354, 100)))
+        assertEquals(GpsFixContinuity.Decision.ACCEPTED, GpsFixContinuity().evaluate(reference, fix(42.8271, 3.3539, 40)))
         assertEquals(GpsFixContinuity.Decision.STALE_ELSEWHERE, GpsFixContinuity().evaluate(reference, north(30.0, 40)))
     }
 
@@ -170,7 +170,7 @@ class GpsFixContinuityTest {
     fun `monotonic times - a real fix is never older than an earlier one`() {
         // The service now passes the monotonic time of each fix. With the civil clock, a reference
         // stamped one hour in the future made this later fix "older" and rejected it for an hour.
-        val reference = fix(42.827, -1.646, 1_000)
+        val reference = fix(42.827, 3.354, 1_000)
         assertTrue(GpsFixContinuity().accept(reference, north(0.3, 1_015)))
     }
 
