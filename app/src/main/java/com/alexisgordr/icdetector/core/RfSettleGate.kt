@@ -134,7 +134,11 @@ class RfSettleGate(
         return settled
     }
 
-    /** Loss of service, a gap in the readings or the history being cleared: start again. */
+    /**
+     * The history was cleared: start again. It is NOT called on a loss of service or a gap in the
+     * readings (3.2.1, #68 point 9: the comment said so). After a gap the first reading on another
+     * cell is a handover like any other and waits one reading; on the same cell nothing changes.
+     */
     @Synchronized
     fun reset() {
         last = null
