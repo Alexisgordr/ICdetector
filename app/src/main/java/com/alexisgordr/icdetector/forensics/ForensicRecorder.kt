@@ -63,6 +63,24 @@ class ForensicRecorder(
          * convertir un reinicio en una avalancha de paquetes idénticos de 6-10 KB por muestra.
          */
         const val ON_START_DEDUP_MS = 24L * 60 * 60 * 1000
+
+        /**
+         * 3.2.1 — Event of the sample that opens an observation case for a signal under test
+         * (same cell under another TAC, known cell at another bandwidth). The terminal line that
+         * says which one travels in the sample's logs. Same kind of case as Stable-Site's:
+         * `ICD-OBS`, silent, score-neutral, 60 s before and 60 s after.
+         */
+        const val IDENTITY_SHADOW_EVENT = "IDENTITY_SIGNAL_UNDER_TEST"
+
+        /** Value of `caseOpenedBy` in the sample that opens a case for a signal under test. */
+        const val CASE_OPENED_BY_SIGNAL_UNDER_TEST = com.alexisgordr.icdetector.storage.ForensicDedupSql.OPENED_BY_SIGNAL_UNDER_TEST
+
+        /**
+         * At most one such case per signal (its own cell and kind) and hour: a visit repeated every
+         * minute is one case. Kept in memory: after a restart the same signal may open a case again,
+         * which is better than a stored case of another kind silencing it.
+         */
+        const val IDENTITY_SHADOW_DEDUP_MS = 60L * 60 * 1000
     }
 
     private data class Buffered(val wall: Long, val elapsed: Long, val event: String, val json: String)
@@ -95,6 +113,23 @@ class ForensicRecorder(
         lastPhase = 0
         activeOrigin = null
         lockedIdentity = null
+        identityRecordedAt.clear()
+    }
+
+    /** 3.2.1 — When each signal under test (cell + kind) last went into a case; monotonic ms. */
+    private val identityRecordedAt = HashMap<String, Long>()
+
+    /** The cell and kind of each signal; with no evidence (an older caller), the cell of this cycle. */
+    private fun identityKeys(evidence: List<com.alexisgordr.icdetector.core.IdentitySignalEvidence>, active: CellData): List<String> =
+        if (evidence.isEmpty()) listOf(active.identityKey)
+        else evidence.map { e ->
+            listOf(e.cell.mcc, e.cell.mnc, e.cell.tac, e.cell.cellId, e.cell.radio, e.kind.name).joinToString("-")
+        }
+
+    /** True when some signal of this cycle has not gone into a case within [IDENTITY_SHADOW_DEDUP_MS]. */
+    private fun identitySignalDue(keys: List<String>, elapsed: Long): Boolean {
+        identityRecordedAt.entries.removeAll { elapsed - it.value >= IDENTITY_SHADOW_DEDUP_MS || it.value > elapsed }
+        return keys.any { it !in identityRecordedAt }
     }
 
     suspend fun observe(
@@ -102,7 +137,12 @@ class ForensicRecorder(
         neighbors: List<CellData>,
         location: Location?,
         logs: List<String>,
-        trustContradictionTransition: TrustContradictionSignal = TrustContradictionSignal.NONE
+        trustContradictionTransition: TrustContradictionSignal = TrustContradictionSignal.NONE,
+        /**
+         * 3.2.1 — What backs a signal under test, stored in this sample as `identitySignals`:
+         * the case explains itself even after the history it was judged against has been pruned.
+         */
+        identityEvidence: List<com.alexisgordr.icdetector.core.IdentitySignalEvidence> = emptyList()
     ) = mutex.withLock {
         val wall = wallClock()
         val elapsed = elapsedClock()
@@ -111,28 +151,26 @@ class ForensicRecorder(
             TrustContradictionSignal.TRANSITION -> "TRUST_CONTRADICTION"
             TrustContradictionSignal.ON_START -> "TRUST_CONTRADICTION_ON_START"
             TrustContradictionSignal.SITE_NOVELTY -> "STABLE_SITE_NEW_SERVING"
+            TrustContradictionSignal.IDENTITY_SHADOW -> IDENTITY_SHADOW_EVENT
             TrustContradictionSignal.NONE -> null
         }
-        val event = when {
-            contradictionEvent != null && phase > 0 && lastPhase == 0 -> "${contradictionEvent}_AND_ANOMALY_STARTED"
-            contradictionEvent != null -> contradictionEvent
+        // What the detector itself did in this cycle, if anything.
+        val engineEvent: String? = when {
             phase > 0 && lastPhase == 0 -> "ANOMALY_STARTED"
             phase > lastPhase -> if (phase >= active.temporalProgress.required) "CONFIRMED" else "PHASE_CHANGED"
             phase == 0 && lastPhase > 0 -> "RECOVERY_STARTED"
-            else -> "OBSERVATION"
+            else -> null
         }
-        val payload = payload(active, neighbors, location, logs)
-        val sample = Buffered(wall, elapsed, event, payload)
-        buffer.addLast(sample)
-        // elapsedRealtime es monotónico: un ajuste manual/NTP de la hora no vacía ni congela el
-        // prebuffer. El acceso seguro elimina además el aviso nullable de peekFirst() en Kotlin.
-        while (
-            buffer.size > MAX_BUFFER_SAMPLES ||
-            (buffer.peekFirst()?.let { elapsed - it.elapsed > PRE_WINDOW_MS } == true)
-        ) {
-            buffer.removeFirst()
+        val event = when {
+            // 3.2.1 — A signal under test never renames what the detector did: ANOMALY_STARTED,
+            // CONFIRMED, PHASE_CHANGED and RECOVERY_STARTED stay in the timeline, and the signal is
+            // in `identitySignals` of the same sample. It names the sample only when nothing else does.
+            trustContradictionTransition == TrustContradictionSignal.IDENTITY_SHADOW -> engineEvent ?: IDENTITY_SHADOW_EVENT
+            // The three earlier signals keep their names, as before 3.2.1.
+            contradictionEvent != null && phase > 0 && lastPhase == 0 -> "${contradictionEvent}_AND_ANOMALY_STARTED"
+            contradictionEvent != null -> contradictionEvent
+            else -> engineEvent ?: "OBSERVATION"
         }
-
         val normalCaseRequested = ForensicCasePolicy.shouldOpenCase(
             phase, caseId != null, lockedIdentity, active.identityKey
         )
@@ -146,8 +184,35 @@ class ForensicRecorder(
                     !db.hasRecentForensicCaseFor(active.identityKey, wall - ON_START_DEDUP_MS)
                 TrustContradictionSignal.SITE_NOVELTY ->
                     !db.hasRecentForensicCaseFor(active.identityKey, wall - ON_START_DEDUP_MS)
+                // 3.2.1 — Una señal en pruebas: un caso por celda de la SEÑAL y hora como mucho.
+                // No se pregunta por la celda de este ciclo, que puede ser ya otra (la lectura
+                // que vio la señal pudo descartarse), ni se pregunta a disco: un caso anterior de
+                // esta celda por otro motivo no debe impedir grabar esta señal.
+                TrustContradictionSignal.IDENTITY_SHADOW -> identitySignalDue(identityKeys(identityEvidence, active), elapsed)
                 TrustContradictionSignal.NONE -> false
             }
+        // 3.2.1 — Why this case opens is written in the sample that opens it, apart from its event
+        // name: the event keeps saying what the detector did, and the minute before can hold events
+        // of other cells. "Is there a recent case of this cell?" reads this mark (ForensicDedupSql).
+        val openedBySignalUnderTest = silentCaseRequested &&
+            trustContradictionTransition == TrustContradictionSignal.IDENTITY_SHADOW
+        val payload = payload(
+            active, neighbors, location, logs, identityEvidence, wall, elapsed,
+            caseOpenedBy = if (openedBySignalUnderTest) CASE_OPENED_BY_SIGNAL_UNDER_TEST else null
+        )
+        val sample = Buffered(wall, elapsed, event, payload)
+        buffer.addLast(sample)
+        // elapsedRealtime es monotónico: un ajuste manual/NTP de la hora no vacía ni congela el
+        // prebuffer. El acceso seguro elimina además el aviso nullable de peekFirst() en Kotlin.
+        while (
+            buffer.size > MAX_BUFFER_SAMPLES ||
+            (buffer.peekFirst()?.let { elapsed - it.elapsed > PRE_WINDOW_MS } == true)
+        ) {
+            buffer.removeFirst()
+        }
+
+        // True only when THIS cycle's sample, the one that carries the evidence, reached the disk.
+        var sampleStored = false
         if (normalCaseRequested || silentCaseRequested) {
             val origin = if (normalCaseRequested) ForensicCaseOrigin.ALARM else ForensicCaseOrigin.TRUST_CONTRADICTION
             val newCaseId = db.createForensicCase(active, origin)
@@ -155,14 +220,26 @@ class ForensicRecorder(
             activeOrigin = origin
             caseStartedElapsed = elapsed
             buffer.forEach {
-                noteWrite(db.insertForensicSample(newCaseId, it.wall, it.elapsed, it.event, it.json), wall)
+                val rowId = db.insertForensicSample(newCaseId, it.wall, it.elapsed, it.event, it.json)
+                noteWrite(rowId, wall)
+                if (it === sample && rowId != -1L) sampleStored = true
             }
             if (origin == ForensicCaseOrigin.TRUST_CONTRADICTION) {
                 postCaptureUntil = elapsed + POST_WINDOW_MS
                 db.setForensicCaseState(newCaseId, ForensicCaseState.POST_CAPTURE)
             }
         } else {
-            caseId?.let { noteWrite(db.insertForensicSample(it, wall, elapsed, event, payload), wall) }
+            caseId?.let {
+                val rowId = db.insertForensicSample(it, wall, elapsed, event, payload)
+                noteWrite(rowId, wall)
+                sampleStored = rowId != -1L
+            }
+        }
+        // 3.2.1 — A signal under test counts as recorded only once its sample is on disk (a failed
+        // write must not silence the next visit), and whichever signal named the cycle: evidence
+        // stored in a Stable-Site or trust-contradiction sample is recorded evidence too.
+        if (sampleStored && (identityEvidence.isNotEmpty() || trustContradictionTransition == TrustContradictionSignal.IDENTITY_SHADOW)) {
+            identityKeys(identityEvidence, active).forEach { identityRecordedAt[it] = elapsed }
         }
 
         var closedByTimeout = false
@@ -209,7 +286,13 @@ class ForensicRecorder(
         if (storageHealth.noteWrite(rowId, wall)) onStorageHealthChange(storageHealth.isFailing)
     }
 
-    private fun payload(active: CellData, neighbors: List<CellData>, loc: Location?, logs: List<String>): String {
+    private fun payload(
+        active: CellData, neighbors: List<CellData>, loc: Location?, logs: List<String>,
+        identityEvidence: List<com.alexisgordr.icdetector.core.IdentitySignalEvidence> = emptyList(),
+        storedAtWallMs: Long? = null,
+        storedAtElapsedMs: Long? = null,
+        caseOpenedBy: String? = null
+    ): String {
         fun cellJson(c: CellData) = JSONObject().apply {
             put("registered", c.isRegistered); put("identity", c.identityKey)
             put("mcc", c.mcc); put("mnc", c.mnc); put("tac", c.tac); put("cid", c.cellId)
@@ -231,6 +314,14 @@ class ForensicRecorder(
         }
         return JSONObject().apply {
             put("schemaVersion", 1); put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
+            // 3.2.1 — Solo en la muestra que abre un caso por una señal en pruebas.
+            if (caseOpenedBy != null) put("caseOpenedBy", caseOpenedBy)
+            // 3.2.1 — Solo en la muestra que lo vio; ausente en todas las demás.
+            if (identityEvidence.isNotEmpty()) {
+                put("identitySignals", JSONArray().apply {
+                    identityEvidence.forEach { e -> put(JSONObject().apply { e.fields(storedAtWallMs, storedAtElapsedMs).forEach { (k, v) -> put(k, v) } }) }
+                })
+            }
             put("android", Build.VERSION.RELEASE); put("serving", cellJson(active))
             put("neighbors", JSONArray().apply { neighbors.forEach { put(cellJson(it)) } })
             put("gps", if (loc == null) JSONObject.NULL else JSONObject().apply {
