@@ -1,0 +1,6 @@
+3.2.1 — arreglos y dos señales en pruebas. Se instala sobre la 3.2.0 y conserva los datos. Reglas, puntuación y alarmas no cambian.
+
+• Otra app ya no puede reanudar un monitoreo que detuviste.
+• Los temporizadores no se atascan si se atrasa el reloj.
+• Interfaz en inglés sin palabras en castellano.
+• Nuevo, apagado por defecto: Ajustes → Avisar de señales en pruebas. Aviso silencioso y caso forense si una celda conocida cambia de TAC o de ancho de banda. Sin validar, no puntúa.
