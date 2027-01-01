@@ -9,7 +9,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/Platform-Android%2012%2B-green.svg)
 ![Root Required](https://img.shields.io/badge/Root-Not%20Required-brightgreen.svg)
-[![Release](https://img.shields.io/badge/release-v3.2.0-brightgreen.svg)](https://github.com/Alexisgordr/ICdetector/releases/latest)
+[![Release](https://img.shields.io/badge/release-v3.2.1-brightgreen.svg)](https://github.com/Alexisgordr/ICdetector/releases/latest)
 [![Featured in Awesome Telco](https://img.shields.io/badge/Featured%20in-Awesome%20Telco-6f42c1.svg)](https://github.com/ravens/awesome-telco#imsi-catcher-detection)
 
 [<img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="80">](https://f-droid.org/packages/com.alexisgordr.icdetector/)
@@ -50,20 +50,24 @@
 ---
 
 > [!IMPORTANT]
-> **Project status — 3.2.0 is the current release**
+> **Project status — 3.2.1 is the current release**
 >
 > Published on [GitHub Releases](https://github.com/Alexisgordr/ICdetector/releases) and
-> [F-Droid](https://f-droid.org/packages/com.alexisgordr.icdetector/). It installs over any 3.1.x and
-> keeps its data (database schema 27).
+> [F-Droid](https://f-droid.org/packages/com.alexisgordr.icdetector/). It installs over 3.2.0 or any
+> 3.1.x and keeps its data (database schema 27). It does **not** change how a reading is evaluated:
+> the rules, the score and the alarms are those of 3.2.0, so the field data continues in the same
+> stage.
 >
 > | What changed | In short |
 > |---|---|
-> | **Fewer false alarms** | One bogus GPS fix can no longer raise an alarm (#54). The first reading after a cell change, which some modems deliver with the previous cell's radio data, is not judged until it is confirmed (#51). |
-> | **One decision model** | Rules that describe the same fact count once in the score, and an alarm needs two different kinds of evidence (#44). |
-> | **The app does what it says** | *Stop* stops (#62), an export is never an empty file (#63), and *Location is off* is shown as such instead of *no signal* (#64). |
-> | **Also** | Forensic cases are exported in English too (#58), the 2G/3G notice is quiet during voice calls without VoLTE (#61), and a test network such as 001-01 fails H3 (#59). |
+> | **Fixes** | Another app can no longer resume a monitoring you stopped. The notification and the coordinate back-fill no longer stall when the phone's clock is set back. The English interface no longer shows Spanish words (#68, #69). |
+> | **Two signals under test** | The same cell under another tracking area, and a known LTE cell at a bandwidth it has never used. They run in shadow: they do not score and do not alarm ([below](#-signals-under-test-shadow-mode)). |
+> | **One new setting** | *Settings → Notify signals under test*, off by default: a silent notification and an observation forensic case when one of those signals sees something. |
+> | **An honest map** | [What the app sees and does not see](docs/devilray-coverage.md) of the fake base station variants of the Devilray study. None of the ones reproduced on the test bench reaches an alarm today. |
 >
-> 3.2.0 is a **dataset cut**: rows from 3.2.0 on (`AppVersion`) start a new stage of the field data
+> **3.2.0**, the release before, was a **dataset cut**: fewer false alarms (#51, #54), one decision
+> model in which an alarm needs two different kinds of evidence (#44), and a *Stop* that stops (#62).
+> Rows from 3.2.0 on (`AppVersion`) are a new stage of the field data
 > ([Status.md](Status.md#dataset-cuts-in-320), [IMPORTANT.md](IMPORTANT.md)).
 >
 > **Earlier releases.** 3.1.8 fixed false alarms caused by some modems (#51). 3.1.0 removed every
@@ -112,6 +116,7 @@
 - [Radio context](#-radio-context)
 - [Stable-Site learning (shadow mode)](#-stable-site-learning-shadow-mode)
 - [Local profile (shadow mode, experimental)](#-local-profile-shadow-mode-experimental)
+- [Signals under test (shadow mode)](#-signals-under-test-shadow-mode)
 - [Telemetry & visualization](#-telemetry--visualization)
 - [Infrastructure verification](#-infrastructure-verification)
 - [Privacy & networking](#-privacy--networking)
@@ -186,15 +191,16 @@ imposed by Android.
    identical to the signed APK on GitHub (reproducible build), so both are the same app with the same
    signature and you can switch between them without reinstalling. A new version can take a few days
    to reach F-Droid.
-2. **Or download** 3.2.0 from [GitHub Releases](https://github.com/Alexisgordr/ICdetector/releases).
+2. **Or download** 3.2.1 from [GitHub Releases](https://github.com/Alexisgordr/ICdetector/releases).
    **Coming from 3.0.0 or earlier, 3.1 needs a full reinstall:** export what you want to keep,
-   uninstall the app, then install 3.2.0 (see the note above). Every release is the same app
+   uninstall the app, then install 3.2.1 (see the note above). Every release is the same app
    (`com.alexisgordr.icdetector`), so later versions install over an earlier one and keep its data
-   (3.2.0 over any 3.1.x, for example).
+   (3.2.1 over 3.2.0 or any 3.1.x, for example). Android does not install an older version
+   over a newer one: going back means a backup, uninstalling and restoring it.
 3. **Build it yourself** instead, if you prefer:
 
    ```bash
-   git clone -b v3.2.0 https://github.com/Alexisgordr/ICdetector.git
+   git clone -b v3.2.1 https://github.com/Alexisgordr/ICdetector.git
    cd ICdetector
    ./gradlew assembleDebug    # APK in app/build/outputs/apk/debug/
    ```
@@ -519,6 +525,32 @@ probabilities. Details: [MANUAL → Local profile](MANUAL.md#local-profile-shado
 
 ---
 
+## 🔬 Signals under test (shadow mode)
+
+From 3.2.1. Two checks that compare the serving cell with its own history on this phone. They answer
+a specific trick of a fake base station: copying a real cell and changing one thing.
+
+| Signal | What it sees | Needs |
+|---|---|---|
+| **Same cell, another tracking area** | The MCC, MNC, Cell ID and technology of a cell known under one TAC, now under another. A tracking area change is what makes a phone identify itself, so a copy may change only that. | History of the real cell |
+| **Known cell, another bandwidth** | An LTE cell on a channel at a bandwidth it has never used there. No width is "bad" in itself: the cell is compared with itself. | LTE, a modem that reports the bandwidth, a settled reading |
+
+- **Shadow mode.** They do not change the score, the temporal phases, the alarms or what is stored
+  in the history. When one sees something it writes one line in the terminal.
+- **History first.** A reference needs 10 observations on 2 different days, and a new value stops
+  being reported once it reaches that same bar, as when an operator really moves or refarms a cell.
+- **Optional notice.** *Settings → Notify signals under test*, **off by default**. With it on: a
+  silent notification, *Signal under test (not an alarm)*, and an observation forensic case
+  (`ICD-OBS-…`) with the 60 s before and the 60 s after, at most one per cell and hour.
+- **Not validated.** Replayed over about seventy days of the author's history they reported
+  nothing, which only says they are quiet there. They have not been tested against real equipment.
+
+What they do not cover, and how every answer was checked:
+[ICdetection and the Devilray study](docs/devilray-coverage.md). Details:
+[MANUAL → Signals under test](MANUAL.md#signals-under-test-shadow-mode).
+
+---
+
 ## 📈 Telemetry & visualization
 
 - **Forensic Terminal** — event-driven logging of meaningful security and radio events.
@@ -597,6 +629,7 @@ ICD-YYYY-MM-DD-NNNN.zip
 ├── heuristics.csv
 ├── trust_site.csv
 ├── capabilities.json
+├── identity_signals.json   (only when a signal under test is in the case)
 ├── terminal.log
 ├── terminal_en.log
 └── SHA256SUMS.txt
@@ -783,6 +816,7 @@ These limitations are inherent to Android userland restrictions.
 | [CHEATSHEET.md](CHEATSHEET.md) | The 17 rules on one page: what each watches, its points and when it abstains |
 | [Status.md](Status.md) | Current versions, every dataset cut (3.0 to 3.2.0), known limitations and open items |
 | [IMPORTANT.md](IMPORTANT.md) | The field-collection campaign: the current stage on 3.2.0, dataset cuts and the earlier stages |
+| [docs/devilray-coverage.md](docs/devilray-coverage.md) | What the app sees and does not see of the Devilray study's fake base station variants, and how each answer was checked |
 | [docs/history/](docs/history/) | Archived per-release status notes, including the v2.1 field notes |
 
 ---
