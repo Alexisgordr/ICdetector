@@ -147,6 +147,24 @@ object ForensicExporter {
         // Cada muestra guarda las últimas 40 líneas del terminal, así que muestras seguidas se solapan.
         // 3.0 (corte de campaña) — Se unen quitando solo el solapamiento (mergeLogWindows), no las
         // líneas repetidas: dos líneas iguales pueden ser dos eventos.
+        // 3.2.1 — Por qué una señal en pruebas abrió (o marcó) el caso: lo que vio, lo habitual y
+        // cuánto historial lo respaldaba, tal como lo guardó la muestra. El archivo solo existe si
+        // alguna muestra lo trae: un caso sin señales en pruebas se exporta igual que antes.
+        val identitySamples = parsed.filter { (_, j) -> (j.optJSONArray("identitySignals")?.length() ?: 0) > 0 }
+        if (identitySamples.isNotEmpty()) {
+            files["identity_signals.json"] = JSONObject().apply {
+                put("schemaVersion", 1)
+                put("note", "Signals under test: not validated, not scored, not an alarm.")
+                put("observations", JSONArray().apply { identitySamples.forEach { (s, j) -> put(JSONObject().apply {
+                    put("timestamp", Instant.ofEpochMilli(s.wallTimeMs).toString())
+                    put("event", s.event)
+                    put("signals", j.optJSONArray("identitySignals"))
+                    // Whether this is the sample that opened the case, and for what.
+                    j.optString("caseOpenedBy").takeIf { it.isNotEmpty() }?.let { put("caseOpenedBy", it) }
+                }) } })
+            }.toString(2).toByteArray()
+        }
+
         val terminalLines = mergeLogWindows(parsed.map { (_, j) ->
             val logs = j.optJSONArray("logs") ?: JSONArray()
             (0 until logs.length()).map { logs.optString(it) }
