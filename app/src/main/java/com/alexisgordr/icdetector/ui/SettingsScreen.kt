@@ -25,6 +25,7 @@ import com.alexisgordr.icdetector.service.MiniICService
 import com.alexisgordr.icdetector.R
 import com.alexisgordr.icdetector.util.LocaleController
 import com.alexisgordr.icdetector.core.BootStart
+import com.alexisgordr.icdetector.core.ExperimentalNotices
 import com.alexisgordr.icdetector.core.LegacyNetworkAlertMode
 import com.alexisgordr.icdetector.core.StableSiteNotices
 import com.alexisgordr.icdetector.core.LocationMode
@@ -58,6 +59,11 @@ fun SettingsPanel(
     // 3.1.0 (#42) — Arranque tras reiniciar: desactivado por defecto (BootStart).
     var startOnBoot by remember {
         mutableStateOf(prefs.getBoolean(BootStart.PREF_ENABLED, BootStart.DEFAULT_ENABLED))
+    }
+
+    // 3.2.1 — Avisar de señales en pruebas: apagado por defecto (ExperimentalNotices).
+    var experimentalNotices by remember {
+        mutableStateOf(prefs.getBoolean(ExperimentalNotices.PREF_ENABLED, ExperimentalNotices.DEFAULT_ENABLED))
     }
 
     val scrollState = rememberScrollState()
@@ -228,6 +234,29 @@ fun SettingsPanel(
                 )
             }
 
+            // 3.2.1 — Señales en pruebas: notificación silenciosa, opcional, apagada por defecto.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.experimental_notices_title), color = Color.White,
+                        fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+                    Text(stringResource(R.string.experimental_notices_description), color = Color(0xFF888888),
+                        fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 15.sp)
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = experimentalNotices,
+                    onCheckedChange = { experimentalNotices = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = Color(0xFF4CAF50)
+                    )
+                )
+            }
+
             Button(
                 onClick = {
                     val selectedMode = selectedLocationMode
@@ -237,6 +266,7 @@ fun SettingsPanel(
                         putString(LegacyNetworkAlertMode.PREF_KEY, legacyMode.storedValue)
                         putBoolean(StableSiteNotices.PREF_ENABLED, stableSiteNotices)
                         putBoolean(BootStart.PREF_ENABLED, startOnBoot)
+                        putBoolean(ExperimentalNotices.PREF_ENABLED, experimentalNotices)
                     }
                     service?.locationMode = selectedMode
                     service?.legacyNetworkAlertMode = legacyMode
